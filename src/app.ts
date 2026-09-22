@@ -31,14 +31,11 @@ export const app = new Hono<AuthEnv>()
     cors({
       origin: corsOrigin,
       allowHeaders: ["Content-Type", "Authorization"],
-      allowMethods: ["POST", "GET", "OPTIONS"],
+      allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
       credentials: true,
     })
   )
   .route("/api/auth", authRoute)
-  .get("/", (c) => {
-    return c.text("Hello Hono!")
-  })
   .get("/health", async (c) => {
     try {
       await db.execute("select 1")
@@ -46,10 +43,6 @@ export const app = new Hono<AuthEnv>()
     } catch (e) {
       return c.json({ status: "error", db: "disconnected", error: String(e) }, 500)
     }
-  })
-  .get("/me", requireAuth, (c) => {
-    const user = c.get("user")
-    return c.json({ user })
   })
 
 export type AppType = typeof app

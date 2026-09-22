@@ -87,7 +87,7 @@ export const auth = betterAuth({
           })
         }
       },
-      expiresIn: 300,
+      expiresIn: 1,
       storeToken: "hashed",
     }),
   ],
