@@ -12,10 +12,12 @@
     "jsxImportSource": "hono/jsx",
     "rootDir": "./src",
     "outDir": "./dist",
+    "declaration": true,
     "rewriteRelativeImportExtensions": true,
   },
   "exclude": [
     "node_modules",
+    "dist",
     "drizzle.config.ts"
   ]
 }
