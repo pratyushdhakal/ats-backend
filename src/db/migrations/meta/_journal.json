@@ -1,0 +1,34 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1785253335291,
+      "tag": "0000_smooth_nuke",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": 7,
+      "when": 1786328097770,
+      "tag": "0001_messy_beyonder",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": 7,
+      "when": 1786400000000,
+      "tag": "0002_drop_display_username",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1786600710536,
+      "tag": "0003_round_hawkeye",
+      "breakpoints": true
+    }
+  ]
+}

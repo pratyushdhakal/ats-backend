@@ -1,0 +1,248 @@
+import { eq, relations, sql } from "drizzle-orm";
+import { boolean, index, integer, pgEnum, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid, varchar, } from "drizzle-orm/pg-core";
+export const stageEnum = pgEnum("stage", [
+    "applied",
+    "screening",
+    "interview",
+    "offer",
+    "hired",
+    "rejected",
+]);
+export const jobStatusEnum = pgEnum("jobStatus", [
+    "draft",
+    "active",
+    "closed"
+]);
+export const workTypeEnum = pgEnum("workType", [
+    "remote",
+    "onsite",
+    "hybrid"
+]);
+export const inviteStatusEnum = pgEnum("inviteStatus", ["active", "max", "revoked"]);
+export const roleEnum = pgEnum("role", ["admin", "user"]);
+export const organizationTable = pgTable("organization", {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: varchar("name", { length: 150 }).notNull(),
+    ownerId: text("owner_id")
+        .notNull()
+        .references(() => userTable.id),
+    createdAt: timestamp("created_at", { mode: "string", withTimezone: true })
+        .notNull()
+        .defaultNow(),
+    updatedAt: timestamp("updated_at", { mode: "string", withTimezone: true })
+        .notNull()
+        .$onUpdate(() => new Date().toISOString())
+        .defaultNow(),
+});
+export const userTable = pgTable("user", {
+    id: text("id").primaryKey(),
+    name: varchar("name", { length: 150 }).notNull(),
+    email: text("email").notNull().unique(),
+    emailVerified: boolean("email_verified").default(false).notNull(),
+    image: text("image"),
+    createdAt: timestamp("created_at", { mode: "string", withTimezone: true })
+        .notNull()
+        .defaultNow(),
+    updatedAt: timestamp("updated_at", { mode: "string", withTimezone: true })
+        .notNull()
+        .$onUpdate(() => new Date().toISOString())
+        .defaultNow(),
+});
+export const jobTable = pgTable("job", {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+        .notNull()
+        .references(() => organizationTable.id, { onDelete: "cascade" }),
+    title: varchar("title", { length: 255 }).notNull(),
+    description: text("description").notNull(),
+    status: jobStatusEnum("status").notNull().default("active"),
+    workType: workTypeEnum("work_type").notNull().default("onsite"),
+    location: varchar("location", { length: 255 }),
+    maxCapacity: integer("max_capacity"),
+    createdAt: timestamp("created_at", { mode: "string", withTimezone: true })
+        .notNull()
+        .defaultNow(),
+    updatedAt: timestamp("updated_at", { mode: "string", withTimezone: true })
+        .notNull()
+        .$onUpdate(() => new Date().toISOString())
+        .defaultNow(),
+});
+export const candidateTable = pgTable("candidate", {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+        .notNull()
+        .references(() => organizationTable.id, { onDelete: "cascade" }),
+    name: varchar("name", { length: 150 }).notNull(),
+    email: varchar("email", { length: 255 }).notNull(),
+    phone: varchar("phone", { length: 20 }).notNull(),
+    verified: boolean("verified").notNull().default(false),
+    createdAt: timestamp("created_at", { mode: "string", withTimezone: true })
+        .notNull()
+        .defaultNow(),
+    updatedAt: timestamp("updated_at", { mode: "string", withTimezone: true })
+        .notNull()
+        .$onUpdate(() => new Date().toISOString())
+        .defaultNow(),
+}, (table) => [unique().on(table.email, table.organizationId)]);
+export const applicationTable = pgTable("application", {
+    notes: text("notes"),
+    status: stageEnum("status").notNull().default("applied"),
+    resume: text("resume"),
+    jobId: uuid("job_id")
+        .notNull()
+        .references(() => jobTable.id, { onDelete: "cascade" }),
+    candidateId: uuid("candidate_id")
+        .notNull()
+        .references(() => candidateTable.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { mode: "string", withTimezone: true })
+        .notNull()
+        .defaultNow(),
+    updatedAt: timestamp("updated_at", { mode: "string", withTimezone: true })
+        .notNull()
+        .$onUpdate(() => new Date().toISOString())
+        .defaultNow(),
+}, (table) => [primaryKey({ columns: [table.jobId, table.candidateId] })]);
+export const organizationUserTable = pgTable("organization_user", {
+    role: roleEnum("role").notNull().default("user"),
+    organizationId: uuid("organization_id")
+        .notNull()
+        .references(() => organizationTable.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+        .notNull()
+        .references(() => userTable.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { mode: "string", withTimezone: true })
+        .notNull()
+        .defaultNow(),
+    updatedAt: timestamp("updated_at", { mode: "string", withTimezone: true })
+        .notNull()
+        .$onUpdate(() => new Date().toISOString())
+        .defaultNow(),
+}, (table) => [primaryKey({ columns: [table.organizationId, table.userId] })]);
+export const inviteTable = pgTable("invite", {
+    id: uuid("id").primaryKey().defaultRandom(),
+    token: text("token").notNull().unique(),
+    status: inviteStatusEnum("status").notNull().default("active"),
+    role: roleEnum("role").notNull(),
+    maxUses: integer("max_uses").notNull().default(1),
+    usesCount: integer("uses_count").notNull().default(0),
+    expiresAt: timestamp("expires_at", {
+        mode: "string",
+        withTimezone: true,
+    }).notNull(),
+    organizationId: uuid("organization_id")
+        .notNull()
+        .references(() => organizationTable.id, { onDelete: "cascade" }),
+    createdBy: text("created_by").references(() => userTable.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { mode: "string", withTimezone: true })
+        .notNull()
+        .defaultNow(),
+    updatedAt: timestamp("updated_at", { mode: "string", withTimezone: true })
+        .notNull()
+        .$onUpdate(() => new Date().toISOString())
+        .defaultNow(),
+}, (table) => [
+    uniqueIndex("one_active_invite_per_role")
+        .on(table.organizationId, table.role)
+        .where(eq(table.status, "active")),
+]);
+export const session = pgTable("session", {
+    id: text("id").primaryKey(),
+    expiresAt: timestamp("expires_at").notNull(),
+    token: text("token").notNull().unique(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+        .$onUpdate(() => /* @__PURE__ */ new Date())
+        .notNull(),
+    ipAddress: text("ip_address"),
+    userAgent: text("user_agent"),
+    userId: text("user_id")
+        .notNull()
+        .references(() => userTable.id, { onDelete: "cascade" }),
+}, (table) => [index("session_userId_idx").on(table.userId)]);
+export const account = pgTable("account", {
+    id: text("id").primaryKey(),
+    accountId: text("account_id").notNull(),
+    providerId: text("provider_id").notNull(),
+    userId: text("user_id")
+        .notNull()
+        .references(() => userTable.id, { onDelete: "cascade" }),
+    accessToken: text("access_token"),
+    refreshToken: text("refresh_token"),
+    idToken: text("id_token"),
+    accessTokenExpiresAt: timestamp("access_token_expires_at"),
+    refreshTokenExpiresAt: timestamp("refresh_token_expires_at"),
+    scope: text("scope"),
+    password: text("password"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+        .$onUpdate(() => /* @__PURE__ */ new Date())
+        .notNull(),
+}, (table) => [index("account_userId_idx").on(table.userId)]);
+export const verification = pgTable("verification", {
+    id: text("id").primaryKey(),
+    identifier: text("identifier").notNull(),
+    value: text("value").notNull(),
+    expiresAt: timestamp("expires_at").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+        .defaultNow()
+        .$onUpdate(() => /* @__PURE__ */ new Date())
+        .notNull(),
+}, (table) => [index("verification_identifier_idx").on(table.identifier)]);
+export const userRelations = relations(userTable, ({ many, one }) => ({
+    sessions: many(session),
+    accounts: many(account),
+    organizations: many(organizationUserTable),
+}));
+export const sessionRelations = relations(session, ({ one }) => ({
+    user: one(userTable, {
+        fields: [session.userId],
+        references: [userTable.id],
+    }),
+}));
+export const accountRelations = relations(account, ({ one }) => ({
+    user: one(userTable, {
+        fields: [account.userId],
+        references: [userTable.id],
+    }),
+}));
+export const organizationRelations = relations(organizationTable, ({ one, many }) => {
+    return {
+        users: many(organizationUserTable),
+        invites: one(inviteTable),
+    };
+});
+export const inviteRelations = relations(inviteTable, ({ one }) => ({
+    organization: one(organizationTable, {
+        fields: [inviteTable.organizationId],
+        references: [organizationTable.id],
+    }),
+}));
+export const organizationUserRelations = relations(organizationUserTable, ({ one }) => {
+    return {
+        user: one(userTable, {
+            fields: [organizationUserTable.userId],
+            references: [userTable.id],
+        }),
+        organization: one(organizationTable, {
+            fields: [organizationUserTable.organizationId],
+            references: [organizationTable.id],
+        }),
+    };
+});
+export const jobRelations = relations(jobTable, ({ many }) => ({
+    applications: many(applicationTable),
+}));
+export const candidateRelations = relations(candidateTable, ({ many }) => ({
+    applications: many(applicationTable),
+}));
+export const applicationRelations = relations(applicationTable, ({ one }) => ({
+    job: one(jobTable, {
+        fields: [applicationTable.jobId],
+        references: [jobTable.id],
+    }),
+    candidate: one(candidateTable, {
+        fields: [applicationTable.candidateId],
+        references: [candidateTable.id],
+    }),
+}));

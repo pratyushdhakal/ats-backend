@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "skills": {
+    "hono": {
+      "source": "honojs/skills",
+      "sourceType": "github",
+      "skillPath": "skills/hono/SKILL.md",
+      "computedHash": "6f173cea49e04e575cdaf06b5e14765ebcd631f322bd4a798ad4f3e201316323"
+    }
+  }
+}
