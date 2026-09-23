@@ -4,6 +4,7 @@ import { cors } from "hono/cors"
 import { authRoute } from "./modules/auth/auth.route.js"
 import { userRoute } from "./modules/user/user.route.js"
 import { organizationRoute } from "./modules/organization/organization.route.js"
+import { jobRoute } from "./modules/job/job.route.js"
 import { requireAuth, type AuthEnv } from "./modules/auth/session.middleware.js"
 import { HTTPException } from "hono/http-exception"
 import { APIError } from "better-auth/api"
@@ -40,6 +41,7 @@ export const app = new Hono<AuthEnv>()
   .route("/api/auth", authRoute)
   .route("/api/me", userRoute)
   .route("/api/organizations", organizationRoute)
+  .route("/api/organizations/:organizationId/jobs", jobRoute)
   .get("/health", async (c) => {
     try {
       await db.execute("select 1")
