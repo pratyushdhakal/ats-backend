@@ -1,34 +1,38 @@
-import { and, desc, eq } from "drizzle-orm"
+import { and, count, desc, eq, getTableColumns, sql } from "drizzle-orm"
 import { db } from "../../db/index.js"
-import { jobTable } from "../../db/schema.js"
+import { applicationTable, jobTable } from "../../db/schema.js"
 import type { CreateJobInput, UpdateJobInput } from "./job.schema.js"
+
+const countWhere = (
+  status: (typeof applicationTable.status.enumValues)[number]
+) =>
+  sql<number>`count(${applicationTable.jobId}) filter (where ${applicationTable.status} = ${status})`.mapWith(
+    Number
+  )
 
 // Direct port of hireflow `server/services/jobs.ts` (tRPC removed, same
 // org-scoped queries + same stats shape so the jobs table/cards keep working).
 export async function getJobs(organizationId: string) {
-  const jobs = await db.query.jobTable.findMany({
-    where: eq(jobTable.organizationId, organizationId),
-    orderBy: desc(jobTable.createdAt),
-    with: {
-      applications: true,
-    },
-  })
+  const rows = await db
+    .select({
+      ...getTableColumns(jobTable),
+      totalApplications: count(applicationTable.jobId),
+      toReview: countWhere("applied"),
+      interviewing: countWhere("interview"),
+      hired: countWhere("hired"),
+    })
+    .from(jobTable)
+    .leftJoin(applicationTable, eq(applicationTable.jobId, jobTable.id))
+    .where(eq(jobTable.organizationId, organizationId))
+    .groupBy(jobTable.id)
+    .orderBy(desc(jobTable.createdAt))
 
-  return jobs.map((job) => {
-    const applied = job.applications.filter((a) => a.status === "applied").length
-    const interview = job.applications.filter((a) => a.status === "interview").length
-    const hired = job.applications.filter((a) => a.status === "hired").length
-
-    return {
+  return rows.map(
+    ({ totalApplications, toReview, interviewing, hired, ...job }) => ({
       ...job,
-      stats: {
-        totalJobs: job.applications.length,
-        toReview: applied,
-        interviewing: interview,
-        hired,
-      },
-    }
-  })
+      stats: { totalApplications, toReview, interviewing, hired },
+    })
+  )
 }
 
 export async function getJobById(organizationId: string, jobId: string) {
