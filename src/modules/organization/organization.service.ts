@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm"
+import { and, desc, eq } from "drizzle-orm"
 import { db } from "../../db/index.js"
 import { organizationTable, organizationUserTable } from "../../db/schema.js"
 
@@ -39,6 +39,24 @@ export async function getMembership(userId: string, organizationId: string) {
     columns: {
       organizationId: false
     }
+  })
+}
+
+// Mirrors hireflow's getOrganizations: every org the user belongs to,
+// most-recent-first, as memberships with the nested organization.
+// Powers the org switcher (OrganizationsPopover) and leave/delete flows
+// that pick the next org from this list.
+export async function getOrganizations(userId: string) {
+  return db.query.organizationUserTable.findMany({
+    where: eq(organizationUserTable.userId, userId),
+    orderBy: desc(organizationUserTable.createdAt),
+    with: {
+      organization: true,
+    },
+    columns: {
+      organizationId: false,
+      userId: false,
+    },
   })
 }
 

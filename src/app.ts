@@ -25,7 +25,7 @@ export const app = new Hono<AuthEnv>()
       return c.json({ message: err.body?.message ?? err.message }, status)
     }
     console.error(err)
-    return c.json({ message: "Internal error" }, 500)
+    return c.json({ message: "Internal server error" }, 500)
   })
   .use("*", logger())
   .use(

@@ -74,18 +74,13 @@ export const requireAdmin = createMiddleware<OrgEnv>(async (c, next) => {
 
 export const requireOwner = createMiddleware<OrgEnv>(async (c, next) => {
   const membership = c.get("membership")
-  const user = c.get("user")
-
-  if (!user) {
-    throw new HTTPException(401, { message: "Unauthorized" })
-  }
 
   if (!membership) {
     throw new HTTPException(403, {
       message: "You are not a member of this organization.",
     })
   }
-  if (membership.organization.ownerId !== user.id) {
+  if (membership.organization.ownerId !== membership.userId) {
     throw new HTTPException(403, {
       message: "You are not the owner of this organization.",
     })
