@@ -52,12 +52,7 @@ export async function createJob(organizationId: string, input: CreateJobInput) {
     .insert(jobTable)
     .values({
       organizationId,
-      title: input.title,
-      description: input.description,
-      status: input.status,
-      workType: input.workType,
-      location: input.location ?? null,
-      maxCapacity: input.maxCapacity ?? null,
+      ...input,
     })
     .returning()
   return job
@@ -72,8 +67,6 @@ export async function updateJob(
     .update(jobTable)
     .set({
       ...input,
-      location: input.location ?? null,
-      maxCapacity: input.maxCapacity ?? null,
     })
     .where(
       and(eq(jobTable.id, jobId), eq(jobTable.organizationId, organizationId))

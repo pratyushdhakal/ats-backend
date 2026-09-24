@@ -36,7 +36,8 @@ export const createJobSchema = z.object({
 export type CreateJobInput = z.infer<typeof createJobSchema>
 
 // Hireflow's `updateJob` takes `{ jobId } + createJobSchema` (full object,
-// not partial) — the edit dialog always submits every field.
+// not partial) — the edit dialog always submits every field. Exposed as
+// PUT for correct full-replace semantics.
 export const updateJobSchema = createJobSchema
 
 export type UpdateJobInput = z.infer<typeof updateJobSchema>

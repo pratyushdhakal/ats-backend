@@ -17,7 +17,7 @@ import {
 // org id lives in the mount path — handlers only declare "/" / "/:jobId".
 //   getJobs    (orgUser)  -> GET    /
 //   createJob  (orgAdmin) -> POST   /
-//   updateJob  (orgAdmin) -> PATCH  /:jobId
+//   updateJob  (orgAdmin) -> PUT    /:jobId
 //   deleteJob  (orgAdmin) -> DELETE /:jobId
 //
 // Plus GET one job (orgUser) for edit/detail pages — hireflow only had the
@@ -56,7 +56,7 @@ export const jobRoute = new Hono<OrgEnv>()
     }
   )
 
-  .patch(
+  .put(
     "/:jobId",
     ...orgAdmin,
     sValidator("json", updateJobSchema, validationHook),
