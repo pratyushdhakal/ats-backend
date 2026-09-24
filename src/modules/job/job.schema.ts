@@ -22,18 +22,34 @@ export const createJobSchema = z.object({
     .string()
     .trim()
     .max(255, "Location should be at most 255 characters long")
-    .nullable()
-    .optional(),
+    .nullish()
+    .transform((v) => (v === undefined || v === "" ? null : v))
+    .pipe(
+      z
+        .string()
+        .min(1)
+        .max(255, "Location should be at most 255 characters long")
+        .nullable()
+    ),
   maxCapacity: z
     .number()
     .int("Max capacity must be a whole number")
-    .min(1, "Max capacity must be at least 1")
+    .min(1, "Max capacity must be more than 0, or leave empty for unlimited")
     .max(2147483647, "Max capacity exceeds database limit")
-    .nullable()
-    .optional(),
+    .nullish()
+    .transform((v) => v ?? null)
+    .pipe(
+      z
+        .number()
+        .int("Max capacity must be a whole number")
+        .min(1, "Max capacity must be more than 0, or leave empty for unlimited")
+        .max(2147483647, "Max capacity exceeds database limit")
+        .nullable()
+    ),
 })
 
 export type CreateJobInput = z.infer<typeof createJobSchema>
+export type CreateJobRawInput = z.input<typeof createJobSchema>
 
 // Hireflow's `updateJob` takes `{ jobId } + createJobSchema` (full object,
 // not partial) — the edit dialog always submits every field. Exposed as
