@@ -26,7 +26,8 @@ export const createJobSchema = z.object({
     .int("Max capacity must be a whole number")
     .min(1, "Max capacity must be at least 1")
     .max(2147483647, "Max capacity exceeds database limit")
-    .nullable(),
+    .nullable()
+    .optional(),
 })
 
 export type CreateJobInput = z.infer<typeof createJobSchema>
