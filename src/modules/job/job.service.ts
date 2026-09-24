@@ -25,7 +25,7 @@ export async function getJobs(organizationId: string) {
     .leftJoin(applicationTable, eq(applicationTable.jobId, jobTable.id))
     .where(eq(jobTable.organizationId, organizationId))
     .groupBy(jobTable.id)
-    .orderBy(desc(jobTable.createdAt))
+    .orderBy(desc(jobTable.createdAt), desc(jobTable.id))
 
   return rows.map(
     ({ totalApplications, toReview, interviewing, hired, ...job }) => ({
