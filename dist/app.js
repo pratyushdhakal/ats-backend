@@ -2,6 +2,9 @@ import { Hono } from "hono";
 import { db } from "./db/index.js";
 import { cors } from "hono/cors";
 import { authRoute } from "./modules/auth/auth.route.js";
+import { userRoute } from "./modules/user/user.route.js";
+import { organizationRoute } from "./modules/organization/organization.route.js";
+import { jobRoute } from "./modules/job/job.route.js";
 import { requireAuth } from "./modules/auth/session.middleware.js";
 import { HTTPException } from "hono/http-exception";
 import { APIError } from "better-auth/api";
@@ -21,19 +24,19 @@ export const app = new Hono()
         return c.json({ message: err.body?.message ?? err.message }, status);
     }
     console.error(err);
-    return c.json({ message: "Internal error" }, 500);
+    return c.json({ message: "Internal server error" }, 500);
 })
     .use("*", logger())
     .use("/*", cors({
     origin: corsOrigin,
     allowHeaders: ["Content-Type", "Authorization"],
-    allowMethods: ["POST", "GET", "OPTIONS"],
+    allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     credentials: true,
 }))
     .route("/api/auth", authRoute)
-    .get("/", (c) => {
-    return c.text("Hello Hono!");
-})
+    .route("/api/me", userRoute)
+    .route("/api/organizations", organizationRoute)
+    .route("/api/organizations/:organizationId/jobs", jobRoute)
     .get("/health", async (c) => {
     try {
         await db.execute("select 1");
@@ -42,8 +45,4 @@ export const app = new Hono()
     catch (e) {
         return c.json({ status: "error", db: "disconnected", error: String(e) }, 500);
     }
-})
-    .get("/me", requireAuth, (c) => {
-    const user = c.get("user");
-    return c.json({ user });
 });

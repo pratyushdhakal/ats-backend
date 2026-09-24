@@ -1,0 +1,229 @@
+import { type OrgEnv } from "../organization/organization.middleware.js";
+export declare const jobRoute: import("hono/hono-base").HonoBase<OrgEnv, {
+    "/": {
+        $get: {
+            output: {
+                id: string;
+                organizationId: string;
+                title: string;
+                description: string;
+                status: "active" | "closed" | "draft";
+                workType: "hybrid" | "onsite" | "remote";
+                location: string | null;
+                maxCapacity: number | null;
+                createdAt: string;
+                updatedAt: string;
+                stats: {
+                    totalApplications: number;
+                    toReview: number;
+                    interviewing: number;
+                    hired: number;
+                };
+            }[];
+            outputFormat: "json";
+            status: 200;
+            input: {};
+        };
+    };
+} & {
+    "/:jobId": {
+        $get: {
+            output: {
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
+            };
+            outputFormat: "json";
+            status: 400;
+            input: {
+                param: {
+                    jobId: string;
+                };
+            };
+        } | {
+            output: {
+                applications: {
+                    candidateId: string;
+                    createdAt: string;
+                    jobId: string;
+                    notes: string | null;
+                    resume: string | null;
+                    status: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening";
+                    updatedAt: string;
+                }[];
+                createdAt: string;
+                description: string;
+                id: string;
+                location: string | null;
+                maxCapacity: number | null;
+                organizationId: string;
+                status: "active" | "closed" | "draft";
+                title: string;
+                updatedAt: string;
+                workType: "hybrid" | "onsite" | "remote";
+            };
+            outputFormat: "json";
+            status: 200;
+            input: {
+                param: {
+                    jobId: string;
+                };
+            };
+        };
+    };
+} & {
+    "/": {
+        $post: {
+            output: {
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
+            };
+            outputFormat: "json";
+            status: 400;
+            input: {
+                json: {
+                    title: string;
+                    description: string;
+                    status: "active" | "closed" | "draft";
+                    workType: "hybrid" | "onsite" | "remote";
+                    location?: string | null | undefined;
+                    maxCapacity?: number | null | undefined;
+                };
+            };
+        } | {
+            output: {
+                createdAt: string;
+                description: string;
+                id: string;
+                location: string | null;
+                maxCapacity: number | null;
+                organizationId: string;
+                status: "active" | "closed" | "draft";
+                title: string;
+                updatedAt: string;
+                workType: "hybrid" | "onsite" | "remote";
+            };
+            outputFormat: "json";
+            status: 201;
+            input: {
+                json: {
+                    title: string;
+                    description: string;
+                    status: "active" | "closed" | "draft";
+                    workType: "hybrid" | "onsite" | "remote";
+                    location?: string | null | undefined;
+                    maxCapacity?: number | null | undefined;
+                };
+            };
+        };
+    };
+} & {
+    "/:jobId": {
+        $put: {
+            output: {
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
+            };
+            outputFormat: "json";
+            status: 400;
+            input: {
+                param: {
+                    jobId: string;
+                };
+            } & {
+                json: {
+                    title: string;
+                    description: string;
+                    status: "active" | "closed" | "draft";
+                    workType: "hybrid" | "onsite" | "remote";
+                    location?: string | null | undefined;
+                    maxCapacity?: number | null | undefined;
+                };
+            };
+        } | {
+            output: {
+                id: string;
+                organizationId: string;
+                title: string;
+                description: string;
+                status: "active" | "closed" | "draft";
+                workType: "hybrid" | "onsite" | "remote";
+                location: string | null;
+                maxCapacity: number | null;
+                createdAt: string;
+                updatedAt: string;
+            };
+            outputFormat: "json";
+            status: 200;
+            input: {
+                param: {
+                    jobId: string;
+                };
+            } & {
+                json: {
+                    title: string;
+                    description: string;
+                    status: "active" | "closed" | "draft";
+                    workType: "hybrid" | "onsite" | "remote";
+                    location?: string | null | undefined;
+                    maxCapacity?: number | null | undefined;
+                };
+            };
+        };
+    };
+} & {
+    "/:jobId": {
+        $delete: {
+            output: {
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
+            };
+            outputFormat: "json";
+            status: 400;
+            input: {
+                param: {
+                    jobId: string;
+                };
+            };
+        } | {
+            output: {
+                createdAt: string;
+                description: string;
+                id: string;
+                location: string | null;
+                maxCapacity: number | null;
+                organizationId: string;
+                status: "active" | "closed" | "draft";
+                title: string;
+                updatedAt: string;
+                workType: "hybrid" | "onsite" | "remote";
+            };
+            outputFormat: "json";
+            status: 200;
+            input: {
+                param: {
+                    jobId: string;
+                };
+            };
+        };
+    };
+}, "/", "/:jobId">;

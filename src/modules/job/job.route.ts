@@ -3,7 +3,7 @@ import { sValidator } from "@hono/standard-validator"
 import { HTTPException } from "hono/http-exception"
 import { validationHook } from "../../lib/validation-error.js"
 import { orgAdmin, orgUser, type OrgEnv } from "../organization/organization.middleware.js"
-import { createJobSchema, updateJobSchema } from "./job.schema.js"
+import { createJobSchema, jobIdRouteParamSchema, updateJobSchema } from "./job.schema.js"
 import {
   createJob,
   deleteJob,
@@ -32,17 +32,20 @@ export const jobRoute = new Hono<OrgEnv>()
     return c.json(jobs, 200)
   })
 
-  .get("/:jobId", ...orgUser, async (c) => {
-    const membership = c.get("membership")!
-    const job = await getJobById(
-      membership.organization.id,
-      c.req.param("jobId")!
-    )
-    if (!job) {
-      throw new HTTPException(404, { message: "Job not found" })
+  .get(
+    "/:jobId",
+    ...orgUser,
+    sValidator("param", jobIdRouteParamSchema, validationHook),
+    async (c) => {
+      const membership = c.get("membership")!
+      const { jobId } = c.req.valid("param")
+      const job = await getJobById(membership.organization.id, jobId)
+      if (!job) {
+        throw new HTTPException(404, { message: "Job not found" })
+      }
+      return c.json(job, 200)
     }
-    return c.json(job, 200)
-  })
+  )
 
   .post(
     "/",
@@ -59,13 +62,15 @@ export const jobRoute = new Hono<OrgEnv>()
   .put(
     "/:jobId",
     ...orgAdmin,
+    sValidator("param", jobIdRouteParamSchema, validationHook),
     sValidator("json", updateJobSchema, validationHook),
     async (c) => {
       const membership = c.get("membership")!
       const input = c.req.valid("json")
+      const { jobId } = c.req.valid("param")
       const updated = await updateJob(
         membership.organization.id,
-        c.req.param("jobId")!,
+        jobId,
         input
       )
       if (!updated) {
@@ -75,12 +80,14 @@ export const jobRoute = new Hono<OrgEnv>()
     }
   )
 
-  .delete("/:jobId", ...orgAdmin, async (c) => {
-    const membership = c.get("membership")!
-    const deleted = await deleteJob(
-      membership.organization.id,
-      c.req.param("jobId")!
-    )
+  .delete(
+    "/:jobId",
+    ...orgAdmin,
+    sValidator("param", jobIdRouteParamSchema, validationHook),
+    async (c) => {
+      const membership = c.get("membership")!
+      const { jobId } = c.req.valid("param")
+      const deleted = await deleteJob(membership.organization.id, jobId)
     if (!deleted) {
       throw new HTTPException(404, { message: "Job not found" })
     }

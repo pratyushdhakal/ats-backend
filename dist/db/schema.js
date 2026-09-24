@@ -1,5 +1,6 @@
 import { eq, relations, sql } from "drizzle-orm";
 import { boolean, index, integer, pgEnum, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid, varchar, } from "drizzle-orm/pg-core";
+import { JOB_STATUSES, WORK_TYPES } from "../lib/job-options.js";
 export const stageEnum = pgEnum("stage", [
     "applied",
     "screening",
@@ -8,16 +9,8 @@ export const stageEnum = pgEnum("stage", [
     "hired",
     "rejected",
 ]);
-export const jobStatusEnum = pgEnum("jobStatus", [
-    "draft",
-    "active",
-    "closed"
-]);
-export const workTypeEnum = pgEnum("workType", [
-    "remote",
-    "onsite",
-    "hybrid"
-]);
+export const jobStatusEnum = pgEnum("jobStatus", JOB_STATUSES);
+export const workTypeEnum = pgEnum("workType", WORK_TYPES);
 export const inviteStatusEnum = pgEnum("inviteStatus", ["active", "max", "revoked"]);
 export const roleEnum = pgEnum("role", ["admin", "user"]);
 export const organizationTable = pgTable("organization", {

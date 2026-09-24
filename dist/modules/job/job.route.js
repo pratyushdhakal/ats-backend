@@ -1,0 +1,60 @@
+import { Hono } from "hono";
+import { sValidator } from "@hono/standard-validator";
+import { HTTPException } from "hono/http-exception";
+import { validationHook } from "../../lib/validation-error.js";
+import { orgAdmin, orgUser } from "../organization/organization.middleware.js";
+import { createJobSchema, jobIdRouteParamSchema, updateJobSchema } from "./job.schema.js";
+import { createJob, deleteJob, getJobById, getJobs, updateJob, } from "./job.service.js";
+// REST replacement for hireflow's tRPC `jobsRouter`.
+// Mounted at /api/organizations/:organizationId/jobs in app.ts, so the
+// org id lives in the mount path — handlers only declare "/" / "/:jobId".
+//   getJobs    (orgUser)  -> GET    /
+//   createJob  (orgAdmin) -> POST   /
+//   updateJob  (orgAdmin) -> PUT    /:jobId
+//   deleteJob  (orgAdmin) -> DELETE /:jobId
+//
+// Plus GET one job (orgUser) for edit/detail pages — hireflow only had the
+// list query, the edit dialog was fed from the cached list row.
+// Status codes: list/get 200, create 201, update/delete 200.
+// Validation failures -> 400 { message, errors } (RHF-compatible).
+// Unauthenticated -> 401, non-member / non-admin -> 403, unknown id -> 404.
+export const jobRoute = new Hono()
+    .get("/", ...orgUser, async (c) => {
+    const membership = c.get("membership");
+    const jobs = await getJobs(membership.organization.id);
+    return c.json(jobs, 200);
+})
+    .get("/:jobId", ...orgUser, sValidator("param", jobIdRouteParamSchema, validationHook), async (c) => {
+    const membership = c.get("membership");
+    const { jobId } = c.req.valid("param");
+    const job = await getJobById(membership.organization.id, jobId);
+    if (!job) {
+        throw new HTTPException(404, { message: "Job not found" });
+    }
+    return c.json(job, 200);
+})
+    .post("/", ...orgAdmin, sValidator("json", createJobSchema, validationHook), async (c) => {
+    const membership = c.get("membership");
+    const input = c.req.valid("json");
+    const job = await createJob(membership.organization.id, input);
+    return c.json(job, 201);
+})
+    .put("/:jobId", ...orgAdmin, sValidator("param", jobIdRouteParamSchema, validationHook), sValidator("json", updateJobSchema, validationHook), async (c) => {
+    const membership = c.get("membership");
+    const input = c.req.valid("json");
+    const { jobId } = c.req.valid("param");
+    const updated = await updateJob(membership.organization.id, jobId, input);
+    if (!updated) {
+        throw new HTTPException(404, { message: "Job not found" });
+    }
+    return c.json(updated, 200);
+})
+    .delete("/:jobId", ...orgAdmin, sValidator("param", jobIdRouteParamSchema, validationHook), async (c) => {
+    const membership = c.get("membership");
+    const { jobId } = c.req.valid("param");
+    const deleted = await deleteJob(membership.organization.id, jobId);
+    if (!deleted) {
+        throw new HTTPException(404, { message: "Job not found" });
+    }
+    return c.json(deleted, 200);
+});

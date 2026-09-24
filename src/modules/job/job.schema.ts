@@ -6,6 +6,23 @@ import { JOB_STATUSES, WORK_TYPES } from "../../lib/job-options.js"
 // dialogs can be reused against this backend without field renames.
 // Status/workType values come from `lib/job-options.ts` (single source of
 // truth shared with `db/schema.ts` pgEnums) — do not inline new literals.
+const nullableText = (max: number, label: string) =>
+  z
+    .string()
+    .trim()
+    .max(max, `${label} should be at most ${max} characters long`)
+    .nullish()
+    .transform((v) => v || null)
+
+const nullablePositiveInt = (label: string) =>
+  z
+    .number()
+    .int(`${label} must be a whole number`)
+    .min(1, `${label} must be more than 0, or leave empty for unlimited`)
+    .max(2147483647, `${label} exceeds database limit`)
+    .nullish()
+    .transform((v) => v ?? null)
+
 export const createJobSchema = z.object({
   title: z
     .string("Job title is required")
@@ -18,34 +35,8 @@ export const createJobSchema = z.object({
     .min(10, "Job description should be atleast 10 characters long"),
   status: z.enum(JOB_STATUSES),
   workType: z.enum(WORK_TYPES),
-  location: z
-    .string()
-    .trim()
-    .max(255, "Location should be at most 255 characters long")
-    .nullish()
-    .transform((v) => (v === undefined || v === "" ? null : v))
-    .pipe(
-      z
-        .string()
-        .min(1)
-        .max(255, "Location should be at most 255 characters long")
-        .nullable()
-    ),
-  maxCapacity: z
-    .number()
-    .int("Max capacity must be a whole number")
-    .min(1, "Max capacity must be more than 0, or leave empty for unlimited")
-    .max(2147483647, "Max capacity exceeds database limit")
-    .nullish()
-    .transform((v) => v ?? null)
-    .pipe(
-      z
-        .number()
-        .int("Max capacity must be a whole number")
-        .min(1, "Max capacity must be more than 0, or leave empty for unlimited")
-        .max(2147483647, "Max capacity exceeds database limit")
-        .nullable()
-    ),
+  location: nullableText(255, "Location"),
+  maxCapacity: nullablePositiveInt("Max capacity"),
 })
 
 export type CreateJobInput = z.infer<typeof createJobSchema>
@@ -62,3 +53,10 @@ export const jobIdParamSchema = z.object({
   organizationId: z.uuid(),
   jobId: z.uuid(),
 })
+
+// Validates only the child-router segment. `sValidator("param")` inside the
+// mounted `jobRoute` must not require `organizationId` (owned by the mount
+// path in `app.ts` and already checked by `requireMembership`) — zod strips
+// unknown keys, so this succeeds whether or not the parent param is merged
+// into `c.req.param()`.
+export const jobIdRouteParamSchema = jobIdParamSchema.pick({ jobId: true })

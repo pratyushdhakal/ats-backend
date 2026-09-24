@@ -15,6 +15,7 @@ export declare const authRoute: import("hono/hono-base").HonoBase<{}, {
             input: {
                 json: {
                     email: string;
+                    callbackURL?: string | undefined;
                 };
             };
         } | {
@@ -26,6 +27,7 @@ export declare const authRoute: import("hono/hono-base").HonoBase<{}, {
             input: {
                 json: {
                     email: string;
+                    callbackURL?: string | undefined;
                 };
             };
         };
@@ -48,6 +50,7 @@ export declare const authRoute: import("hono/hono-base").HonoBase<{}, {
                 json: {
                     name: string;
                     email: string;
+                    callbackURL?: string | undefined;
                 };
             };
         } | {
@@ -60,6 +63,7 @@ export declare const authRoute: import("hono/hono-base").HonoBase<{}, {
                 json: {
                     name: string;
                     email: string;
+                    callbackURL?: string | undefined;
                 };
             };
         };
