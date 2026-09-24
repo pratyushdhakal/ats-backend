@@ -1,8 +1,11 @@
 import z from "zod"
+import { JOB_STATUSES, WORK_TYPES } from "../../lib/job-options.js"
 
 // Port of hireflow `features/jobs/schema.ts` (tRPC `jobs.createJob` /
 // `jobs.updateJob` input). Kept identical so the existing Create/Edit Job
 // dialogs can be reused against this backend without field renames.
+// Status/workType values come from `lib/job-options.ts` (single source of
+// truth shared with `db/schema.ts` pgEnums) — do not inline new literals.
 export const createJobSchema = z.object({
   title: z
     .string("Job title is required")
@@ -13,8 +16,8 @@ export const createJobSchema = z.object({
     .string("Job description is required")
     .trim()
     .min(10, "Job description should be atleast 10 characters long"),
-  status: z.enum(["draft", "active", "closed"]),
-  workType: z.enum(["remote", "onsite", "hybrid"]),
+  status: z.enum(JOB_STATUSES),
+  workType: z.enum(WORK_TYPES),
   location: z
     .string()
     .trim()

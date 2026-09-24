@@ -13,6 +13,7 @@ import {
   uuid,
   varchar,
 } from "drizzle-orm/pg-core"
+import { JOB_STATUSES, WORK_TYPES } from "../lib/job-options.js"
 
 export const stageEnum = pgEnum("stage", [
   "applied",
@@ -23,17 +24,9 @@ export const stageEnum = pgEnum("stage", [
   "rejected",
 ])
 
-export const jobStatusEnum = pgEnum("jobStatus", [
-  "draft",
-  "active",
-  "closed"
-])
+export const jobStatusEnum = pgEnum("jobStatus", JOB_STATUSES)
 
-export const workTypeEnum = pgEnum("workType", [
-  "remote",
-  "onsite",
-  "hybrid"
-])
+export const workTypeEnum = pgEnum("workType", WORK_TYPES)
 
 export const inviteStatusEnum = pgEnum("inviteStatus", ["active", "max", "revoked"])
 
