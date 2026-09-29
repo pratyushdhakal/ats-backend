@@ -73,6 +73,8 @@ export const jobTable = pgTable("job", {
   workType: workTypeEnum("work_type").notNull().default("onsite"),
   location: varchar("location", { length: 255 }),
   maxCapacity: integer("max_capacity"),
+  publicSlug: varchar("public_slug", { length: 128 }).unique(),
+  isPublic: boolean("is_public").notNull().default(true),
   createdAt: timestamp("created_at", { mode: "string", withTimezone: true })
     .notNull()
     .defaultNow(),

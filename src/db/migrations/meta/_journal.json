@@ -29,6 +29,13 @@
       "when": 1786600710536,
       "tag": "0003_round_hawkeye",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1790666201164,
+      "tag": "0004_loose_vertigo",
+      "breakpoints": true
     }
   ]
 }

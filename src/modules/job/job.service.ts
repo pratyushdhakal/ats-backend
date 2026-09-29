@@ -1,4 +1,5 @@
 import { and, count, desc, eq, getTableColumns, sql } from "drizzle-orm"
+import { randomUUID } from "node:crypto"
 import { db } from "../../db/index.js"
 import { applicationTable, jobTable } from "../../db/schema.js"
 import type { CreateJobInput, UpdateJobInput } from "./job.schema.js"
@@ -12,6 +13,18 @@ const countWhere = (
 
 // Direct port of hireflow `server/services/jobs.ts` (tRPC removed, same
 // org-scoped queries + same stats shape so the jobs table/cards keep working).
+export function slugify(title: string) {
+  const base = title
+    .toLowerCase()
+    .trim()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 60)
+  return base || "job"
+}
+
 export async function getJobs(organizationId: string) {
   const rows = await db
     .select({
@@ -48,11 +61,17 @@ export async function getJobById(organizationId: string, jobId: string) {
 }
 
 export async function createJob(organizationId: string, input: CreateJobInput) {
+  // Single-write version of your tx idea: pre-generate the pk so the slug
+  // can be derived from it without insert-null-then-update + transaction.
+  const id = randomUUID()
+  const publicSlug = `${slugify(input.title)}-${id.slice(0, 8)}`
   const [job] = await db
     .insert(jobTable)
     .values({
+      id,
       organizationId,
       ...input,
+      publicSlug,
     })
     .returning()
   return job
