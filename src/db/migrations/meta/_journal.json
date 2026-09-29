@@ -50,6 +50,13 @@
       "when": 1790669935753,
       "tag": "0006_candidate_drop_verified",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1790693486850,
+      "tag": "0007_shiny_captain_universe",
+      "breakpoints": true
     }
   ]
 }

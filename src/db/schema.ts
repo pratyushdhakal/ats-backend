@@ -34,6 +34,13 @@ export const roleEnum = pgEnum("role", ["admin", "user"])
 
 export const sourceEnum = pgEnum("source", ["admin", "application", "import"])
 
+export const confirmationStatusEnum = pgEnum("confirmation_status", [
+  "pending",
+  "confirmed",
+  "declined",
+  "expired",
+])
+
 export const organizationTable = pgTable("organization", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: varchar("name", { length: 150 }).notNull(),
@@ -111,15 +118,27 @@ export const candidateTable = pgTable(
 export const applicationTable = pgTable(
   "application",
   {
-    notes: text("notes"),
-    status: stageEnum("status").notNull().default("applied"),
-    resume: text("resume"),
+    id: uuid("id").primaryKey().defaultRandom(),
     jobId: uuid("job_id")
       .notNull()
       .references(() => jobTable.id, { onDelete: "cascade" }),
     candidateId: uuid("candidate_id")
       .notNull()
       .references(() => candidateTable.id, { onDelete: "cascade" }),
+    applicantName: varchar("applicant_name", { length: 255 }).notNull(),
+    applicantEmail: varchar("applicant_email", { length: 255 }).notNull(),
+    applicantPhone: varchar("applicant_phone", { length: 32 }),
+    resume: text("resume"),
+    notes: text("notes"),
+    status: stageEnum("status").notNull().default("applied"),
+    source: sourceEnum("source").notNull().default("admin"),
+    confirmationStatus: confirmationStatusEnum("confirmation_status")
+      .notNull()
+      .default("pending"),
+    confirmedAt: timestamp("confirmed_at", {
+      mode: "string",
+      withTimezone: true,
+    }),
     createdAt: timestamp("created_at", { mode: "string", withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -128,7 +147,16 @@ export const applicationTable = pgTable(
       .$onUpdate(() => new Date().toISOString())
       .defaultNow(),
   },
-  (table) => [primaryKey({ columns: [table.jobId, table.candidateId] })]
+  (table) => [
+    uniqueIndex("application_job_candidate_uq").on(
+      table.jobId,
+      table.candidateId
+    ),
+    index("application_job_confirmation_idx").on(
+      table.jobId,
+      table.confirmationStatus
+    ),
+  ]
 )
 
 export const organizationUserTable = pgTable(
