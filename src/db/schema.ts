@@ -101,7 +101,7 @@ export const candidateTable = pgTable(
       .notNull()
       .references(() => organizationTable.id, { onDelete: "cascade" }),
     name: varchar("name", { length: 150 }).notNull(),
-    email: varchar("email", { length: 255 }).notNull(),
+    email: text("email").notNull(),
     phone: varchar("phone", { length: 20 }).notNull(),
     source: sourceEnum("source").notNull().default("admin"),
     createdAt: timestamp("created_at", { mode: "string", withTimezone: true })
