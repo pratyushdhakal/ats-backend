@@ -32,6 +32,8 @@ export const inviteStatusEnum = pgEnum("inviteStatus", ["active", "max", "revoke
 
 export const roleEnum = pgEnum("role", ["admin", "user"])
 
+export const sourceEnum = pgEnum("source", ["admin", "application", "import"])
+
 export const organizationTable = pgTable("organization", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: varchar("name", { length: 150 }).notNull(),
@@ -94,7 +96,7 @@ export const candidateTable = pgTable(
     name: varchar("name", { length: 150 }).notNull(),
     email: varchar("email", { length: 255 }).notNull(),
     phone: varchar("phone", { length: 20 }).notNull(),
-    verified: boolean("verified").notNull().default(false),
+    source: sourceEnum("source").notNull().default("admin"),
     createdAt: timestamp("created_at", { mode: "string", withTimezone: true })
       .notNull()
       .defaultNow(),
