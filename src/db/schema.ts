@@ -104,6 +104,9 @@ export const candidateTable = pgTable(
     email: text("email").notNull(),
     phone: varchar("phone", { length: 20 }).notNull(),
     source: sourceEnum("source").notNull().default("admin"),
+    hasConfirmedApplication: boolean("has_confirmed_application")
+      .notNull()
+      .default(false),
     createdAt: timestamp("created_at", { mode: "string", withTimezone: true })
       .notNull()
       .defaultNow(),

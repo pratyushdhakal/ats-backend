@@ -1,0 +1,1 @@
+ALTER TABLE "candidate" ADD COLUMN "has_confirmed_application" boolean DEFAULT false NOT NULL;

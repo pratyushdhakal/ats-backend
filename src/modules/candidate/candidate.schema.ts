@@ -33,4 +33,27 @@ export const createCandidateSchema = z.object({
 })
 
 export type CreateCandidateInput = z.infer<typeof createCandidateSchema>
+export type CreateCandidateRawInput = z.input<typeof createCandidateSchema>
 
+// Update candidate (PUT /api/organizations/:organizationId/candidates/:candidateId).
+// Email is immutable — not accepted here, only name + phone reuse the same
+// validation as create so the edit dialog stays consistent.
+export const updateCandidateSchema = createCandidateSchema.omit({
+  email: true,
+})
+
+export type UpdateCandidateInput = z.infer<typeof updateCandidateSchema>
+
+export const candidateIdParamSchema = z.object({
+  organizationId: z.uuid(),
+  candidateId: z.uuid(),
+})
+
+// Validates only the child-router segment. `sValidator("param")` inside the
+// mounted `candidateRoute` must not require `organizationId` (owned by the
+// mount path in `app.ts` and already checked by `requireMembership`) — zod
+// strips unknown keys, so this succeeds whether or not the parent param is
+// merged into `c.req.param()`.
+export const candidateIdRouteParamSchema = candidateIdParamSchema.pick({
+  candidateId: true,
+})

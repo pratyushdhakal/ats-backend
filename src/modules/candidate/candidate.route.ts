@@ -4,41 +4,113 @@ import { HTTPException } from "hono/http-exception"
 import { validationHook } from "../../lib/validation-error.js"
 import {
   orgAdmin,
+  orgUser,
   type OrgEnv,
 } from "../organization/organization.middleware.js"
-import { createCandidateSchema } from "./candidate.schema.js"
-import { createCandidate } from "./candidate.service.js"
+import {
+  candidateIdRouteParamSchema,
+  createCandidateSchema,
+  updateCandidateSchema,
+} from "./candidate.schema.js"
+import {
+  createCandidate,
+  deleteCandidate,
+  getCandidates,
+  updateCandidate,
+} from "./candidate.service.js"
 
 // Mounted at /api/organizations/:organizationId/candidates in app.ts.
-//   createCandidate (orgAdmin) -> POST / -> 201 candidate
+//   getCandidates   (orgUser)  -> GET    /              -> 200 candidates
+//   createCandidate (orgAdmin) -> POST   /              -> 201 candidate
+//   updateCandidate (orgAdmin) -> PUT    /:candidateId  -> 200 candidate
+//   deleteCandidate (orgAdmin) -> DELETE /:candidateId  -> 200 candidate
 // Validation failures -> 400 { message, errors } (RHF-compatible).
-// Duplicate email in org -> 409, unauthenticated -> 401, non-admin -> 403.
-export const candidateRoute = new Hono<OrgEnv>().post(
-  "/",
-  ...orgAdmin,
-  sValidator("json", createCandidateSchema, validationHook),
-  async (c) => {
+// Duplicate email in org -> 409 { message, errors: { email } }, so the
+// frontend can map it to an inline field error via setBackendFieldErrors.
+// Unauthenticated -> 401, non-member / non-admin -> 403, unknown id -> 404.
+const DUPLICATE_EMAIL_MESSAGE =
+  "A candidate with this email already exists in this organization"
+
+export const candidateRoute = new Hono<OrgEnv>()
+  .get("/", ...orgUser, async (c) => {
     const membership = c.get("membership")!
-    const input = c.req.valid("json")
-    try {
-      const candidate = await createCandidate(
+    const candidates = await getCandidates(membership.organization.id)
+    return c.json(candidates, 200)
+  })
+
+  .post(
+    "/",
+    ...orgAdmin,
+    sValidator("json", createCandidateSchema, validationHook),
+    async (c) => {
+      const membership = c.get("membership")!
+      const input = c.req.valid("json")
+      try {
+        const candidate = await createCandidate(
+          membership.organization.id,
+          input
+        )
+        return c.json(candidate, 201)
+      } catch (err) {
+        if (err instanceof HTTPException) throw err
+        const code =
+          typeof err === "object" && err !== null && "code" in err
+            ? String((err as { code: unknown }).code)
+            : ""
+        if (code === "23505") {
+          return c.json(
+            {
+              message: DUPLICATE_EMAIL_MESSAGE,
+              errors: {
+                email: {
+                  message: DUPLICATE_EMAIL_MESSAGE,
+                  type: "conflict",
+                },
+              },
+            },
+            409
+          )
+        }
+        throw err
+      }
+    }
+  )
+
+  .put(
+    "/:candidateId",
+    ...orgAdmin,
+    sValidator("param", candidateIdRouteParamSchema, validationHook),
+    sValidator("json", updateCandidateSchema, validationHook),
+    async (c) => {
+      const membership = c.get("membership")!
+      const { candidateId } = c.req.valid("param")
+      const input = c.req.valid("json")
+      const updated = await updateCandidate(
         membership.organization.id,
+        candidateId,
         input
       )
-      return c.json(candidate, 201)
-    } catch (err) {
-      if (err instanceof HTTPException) throw err
-      const code =
-        typeof err === "object" && err !== null && "code" in err
-          ? String((err as { code: unknown }).code)
-          : ""
-      if (code === "23505") {
-        throw new HTTPException(409, {
-          message:
-            "A candidate with this email already exists in this organization",
-        })
+      if (!updated) {
+        throw new HTTPException(404, { message: "Candidate not found" })
       }
-      throw err
+      return c.json(updated, 200)
     }
-  }
-)
+  )
+
+  .delete(
+    "/:candidateId",
+    ...orgAdmin,
+    sValidator("param", candidateIdRouteParamSchema, validationHook),
+    async (c) => {
+      const membership = c.get("membership")!
+      const { candidateId } = c.req.valid("param")
+      const deleted = await deleteCandidate(
+        membership.organization.id,
+        candidateId
+      )
+      if (!deleted) {
+        throw new HTTPException(404, { message: "Candidate not found" })
+      }
+      return c.json(deleted, 200)
+    }
+  )
