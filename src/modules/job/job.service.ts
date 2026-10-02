@@ -2,6 +2,7 @@ import { and, count, desc, eq, getTableColumns, sql } from "drizzle-orm"
 import { randomUUID } from "node:crypto"
 import { db } from "../../db/index.js"
 import { applicationTable, jobTable } from "../../db/schema.js"
+import type { JobStatus } from "../../lib/job-options.js"
 import type { CreateJobInput, UpdateJobInput } from "./job.schema.js"
 
 const countWhere = (
@@ -25,7 +26,10 @@ export function slugify(title: string) {
   return base || "job"
 }
 
-export async function getJobs(organizationId: string) {
+export async function getJobs(
+  organizationId: string,
+  filter: { status?: JobStatus } = {}
+) {
   const rows = await db
     .select({
       ...getTableColumns(jobTable),
@@ -36,7 +40,12 @@ export async function getJobs(organizationId: string) {
     })
     .from(jobTable)
     .leftJoin(applicationTable, eq(applicationTable.jobId, jobTable.id))
-    .where(eq(jobTable.organizationId, organizationId))
+    .where(
+      and(
+        eq(jobTable.organizationId, organizationId),
+        filter.status ? eq(jobTable.status, filter.status) : undefined
+      )
+    )
     .groupBy(jobTable.id)
     .orderBy(desc(jobTable.createdAt), desc(jobTable.id))
 

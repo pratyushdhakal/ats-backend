@@ -3,7 +3,7 @@ import { sValidator } from "@hono/standard-validator"
 import { HTTPException } from "hono/http-exception"
 import { validationHook } from "../../lib/validation-error.js"
 import { orgAdmin, orgUser, type OrgEnv } from "../organization/organization.middleware.js"
-import { createJobSchema, jobIdRouteParamSchema, updateJobSchema } from "./job.schema.js"
+import { createJobSchema, getJobsQuerySchema, jobIdRouteParamSchema, updateJobSchema } from "./job.schema.js"
 import {
   createJob,
   deleteJob,
@@ -26,11 +26,17 @@ import {
 // Validation failures -> 400 { message, errors } (RHF-compatible).
 // Unauthenticated -> 401, non-member / non-admin -> 403, unknown id -> 404.
 export const jobRoute = new Hono<OrgEnv>()
-  .get("/", ...orgUser, async (c) => {
-    const membership = c.get("membership")!
-    const jobs = await getJobs(membership.organization.id)
-    return c.json(jobs, 200)
-  })
+  .get(
+    "/",
+    ...orgUser,
+    sValidator("query", getJobsQuerySchema, validationHook),
+    async (c) => {
+      const membership = c.get("membership")!
+      const { status } = c.req.valid("query")
+      const jobs = await getJobs(membership.organization.id, { status })
+      return c.json(jobs, 200)
+    }
+  )
 
   .get(
     "/:jobId",
