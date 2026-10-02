@@ -2,6 +2,7 @@ import { Hono } from "hono"
 import { sValidator } from "@hono/standard-validator"
 import { HTTPException } from "hono/http-exception"
 import { validationHook } from "../../lib/validation-error.js"
+import { isUniqueViolation } from "../../lib/pg-error.js"
 import {
   orgAdmin,
   orgUser,
@@ -53,11 +54,9 @@ export const candidateRoute = new Hono<OrgEnv>()
         return c.json(candidate, 201)
       } catch (err) {
         if (err instanceof HTTPException) throw err
-        const code =
-          typeof err === "object" && err !== null && "code" in err
-            ? String((err as { code: unknown }).code)
-            : ""
-        if (code === "23505") {
+        // Drizzle wraps the Neon PG error in DrizzleQueryError.cause,
+        // so check the whole chain — not just err.code — for 23505.
+        if (isUniqueViolation(err)) {
           return c.json(
             {
               message: DUPLICATE_EMAIL_MESSAGE,
