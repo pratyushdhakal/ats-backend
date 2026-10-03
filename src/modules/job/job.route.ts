@@ -3,7 +3,9 @@ import { sValidator } from "@hono/standard-validator"
 import { HTTPException } from "hono/http-exception"
 import { validationHook } from "../../lib/validation-error.js"
 import { orgAdmin, orgUser, type OrgEnv } from "../organization/organization.middleware.js"
-import { createJobSchema, getJobsQuerySchema, jobIdRouteParamSchema, updateJobSchema } from "./job.schema.js"
+import {
+  createJobSchema, getJobsQuerySchema, jobIdRouteParamSchema, updateJobSchema
+} from "./job.schema.js"
 import {
   createJob,
   deleteJob,
@@ -15,11 +17,18 @@ import {
 // REST replacement for hireflow's tRPC `jobsRouter`.
 // Mounted at /api/organizations/:organizationId/jobs in app.ts, so the
 // org id lives in the mount path — handlers only declare "/" / "/:jobId".
-//   getJobs    (orgUser)  -> GET    /
+//   getJobs    (orgUser)  -> GET    /  (?status=, ?q=)
 //   createJob  (orgAdmin) -> POST   /
 //   updateJob  (orgAdmin) -> PUT    /:jobId
 //   deleteJob  (orgAdmin) -> DELETE /:jobId
 //
+// List filters (both optional, combinable):
+//   ?status=<jobStatus> — exact match on job status.
+//   ?q=<search> — case-insensitive partial match on title + location + id
+//     (description excluded to keep list search predictable + fast;
+//     id is uuid cast to text so short-id prefix / full uuid both match).
+//     Trimmed by getJobsQuerySchema, empty -> no filter; LIKE wildcards
+//     (% _ \) are escaped so input matches literally.
 // Plus GET one job (orgUser) for edit/detail pages — hireflow only had the
 // list query, the edit dialog was fed from the cached list row.
 // Status codes: list/get 200, create 201, update/delete 200.
@@ -32,8 +41,8 @@ export const jobRoute = new Hono<OrgEnv>()
     sValidator("query", getJobsQuerySchema, validationHook),
     async (c) => {
       const membership = c.get("membership")!
-      const { status } = c.req.valid("query")
-      const jobs = await getJobs(membership.organization.id, { status })
+      const { status, q } = c.req.valid("query")
+      const jobs = await getJobs(membership.organization.id, { status, q })
       return c.json(jobs, 200)
     }
   )
@@ -94,8 +103,8 @@ export const jobRoute = new Hono<OrgEnv>()
       const membership = c.get("membership")!
       const { jobId } = c.req.valid("param")
       const deleted = await deleteJob(membership.organization.id, jobId)
-    if (!deleted) {
-      throw new HTTPException(404, { message: "Job not found" })
-    }
-    return c.json(deleted, 200)
-  })
+      if (!deleted) {
+        throw new HTTPException(404, { message: "Job not found" })
+      }
+      return c.json(deleted, 200)
+    })

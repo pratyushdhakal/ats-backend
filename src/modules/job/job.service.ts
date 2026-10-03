@@ -1,9 +1,10 @@
-import { and, count, desc, eq, getTableColumns, sql } from "drizzle-orm"
+import { and, count, desc, eq, getTableColumns, ilike, or, sql } from "drizzle-orm"
 import { randomUUID } from "node:crypto"
 import { db } from "../../db/index.js"
 import { applicationTable, jobTable } from "../../db/schema.js"
-import type { JobStatus } from "../../lib/job-options.js"
-import type { CreateJobInput, UpdateJobInput } from "./job.schema.js"
+import { escapeLike } from "../../lib/like.js"
+import { slugify } from "../../lib/slugify.js"
+import type { CreateJobInput, GetJobsQuery, UpdateJobInput } from "./job.schema.js"
 
 const countWhere = (
   status: (typeof applicationTable.status.enumValues)[number]
@@ -14,22 +15,17 @@ const countWhere = (
 
 // Direct port of hireflow `server/services/jobs.ts` (tRPC removed, same
 // org-scoped queries + same stats shape so the jobs table/cards keep working).
-export function slugify(title: string) {
-  const base = title
-    .toLowerCase()
-    .trim()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 60)
-  return base || "job"
-}
 
 export async function getJobs(
   organizationId: string,
-  filter: { status?: JobStatus } = {}
+  // Note: `GetJobsQuery` output always carries a `q` key (zod transform
+  // keeps the key, empty -> undefined), so the default spells it out.
+  filter: GetJobsQuery
 ) {
+  // `filter.q` arrives pre-normalized by getJobsQuerySchema (trimmed,
+  // empty -> undefined) — matched case-insensitively against title +
+  // location + id::text (partial uuid, same as hireflow client includes()).
+  const qPattern = filter.q ? `%${escapeLike(filter.q)}%` : undefined
   const rows = await db
     .select({
       ...getTableColumns(jobTable),
@@ -43,7 +39,14 @@ export async function getJobs(
     .where(
       and(
         eq(jobTable.organizationId, organizationId),
-        filter.status ? eq(jobTable.status, filter.status) : undefined
+        filter.status ? eq(jobTable.status, filter.status) : undefined,
+        qPattern
+          ? or(
+            ilike(jobTable.title, qPattern),
+            ilike(jobTable.location, qPattern),
+            ilike(sql`${jobTable.id}::text`, qPattern)
+          )
+          : undefined
       )
     )
     .groupBy(jobTable.id)

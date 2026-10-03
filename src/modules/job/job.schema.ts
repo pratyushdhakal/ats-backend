@@ -63,6 +63,12 @@ export const jobIdRouteParamSchema = jobIdParamSchema.pick({ jobId: true })
 
 export const getJobsQuerySchema = z.object({
   status: z.enum(JOB_STATUSES).optional(),
+  q: z
+    .string()
+    .trim()
+    .max(255, "Search query should be at most 255 characters long")
+    .optional()
+    .transform((v) => (v ? v : undefined)),
 })
 
 export type GetJobsQuery = z.infer<typeof getJobsQuerySchema>
