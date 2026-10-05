@@ -1,0 +1,25 @@
+import z from "zod"
+
+// Port of hireflow `features/applications/schema.ts` createApplicationSchema
+// (tRPC `applications.createApplication` input). Kept identical so the Link
+// Candidate dialog can be reused against this backend without field renames.
+// Status values mirror the `stage` pgEnum in `db/schema.ts` — keep them in
+// sync (adding a stage needs a pgEnum migration).
+export const APPLICATION_STATUSES = [
+  "applied",
+  "screening",
+  "interview",
+  "offer",
+  "hired",
+  "rejected",
+] as const
+
+export const createApplicationSchema = z.object({
+  jobId: z.uuid(),
+  candidateId: z.uuid(),
+  status: z.enum(APPLICATION_STATUSES).optional().default("applied"),
+  notes: z.string().optional(),
+  resume: z.string().optional(),
+})
+
+export type CreateApplicationInput = z.infer<typeof createApplicationSchema>

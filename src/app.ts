@@ -6,6 +6,7 @@ import { userRoute } from "./modules/user/user.route.js"
 import { organizationRoute } from "./modules/organization/organization.route.js"
 import { jobRoute } from "./modules/job/job.route.js"
 import { candidateRoute } from "./modules/candidate/candidate.route.js"
+import { applicationRoute } from "./modules/application/application.route.js"
 import { requireAuth, type AuthEnv } from "./modules/auth/session.middleware.js"
 import { HTTPException } from "hono/http-exception"
 import { APIError } from "better-auth/api"
@@ -44,6 +45,7 @@ export const app = new Hono<AuthEnv>()
   .route("/api/organizations", organizationRoute)
   .route("/api/organizations/:organizationId/jobs", jobRoute)
   .route("/api/organizations/:organizationId/candidates", candidateRoute)
+  .route("/api/organizations/:organizationId/applications", applicationRoute)
   .get("/health", async (c) => {
     try {
       await db.execute("select 1")
