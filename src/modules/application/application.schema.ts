@@ -14,12 +14,22 @@ export const APPLICATION_STATUSES = [
   "rejected",
 ] as const
 
+// Optional free-text: trim, cap length, empty -> null (DB stores NULL,
+// never whitespace-only). Mirrors job-schema nullableText pattern.
+const optionalTrimmedText = (max: number, label: string) =>
+  z
+    .string()
+    .trim()
+    .max(max, `${label} should be at most ${max} characters long`)
+    .nullish()
+    .transform((v) => v || null)
+
 export const createApplicationSchema = z.object({
   jobId: z.uuid(),
   candidateId: z.uuid(),
   status: z.enum(APPLICATION_STATUSES).optional().default("applied"),
-  notes: z.string().optional(),
-  resume: z.string().optional(),
+  notes: optionalTrimmedText(5000, "Notes"),
+  resume: optionalTrimmedText(2048, "Resume"),
 })
 
 export type CreateApplicationInput = z.infer<typeof createApplicationSchema>
