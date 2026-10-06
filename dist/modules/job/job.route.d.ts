@@ -11,6 +11,8 @@ export declare const jobRoute: import("hono/hono-base").HonoBase<OrgEnv, {
                 workType: "hybrid" | "onsite" | "remote";
                 location: string | null;
                 maxCapacity: number | null;
+                publicSlug: string | null;
+                isPublic: boolean;
                 createdAt: string;
                 updatedAt: string;
                 stats: {
@@ -22,7 +24,30 @@ export declare const jobRoute: import("hono/hono-base").HonoBase<OrgEnv, {
             }[];
             outputFormat: "json";
             status: 200;
-            input: {};
+            input: {
+                query: {
+                    status?: "active" | "closed" | "draft" | undefined;
+                    q?: string | undefined;
+                };
+            };
+        } | {
+            output: {
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
+            };
+            outputFormat: "json";
+            status: 400;
+            input: {
+                query: {
+                    status?: "active" | "closed" | "draft" | undefined;
+                    q?: string | undefined;
+                };
+            };
         };
     };
 } & {
@@ -47,20 +72,29 @@ export declare const jobRoute: import("hono/hono-base").HonoBase<OrgEnv, {
         } | {
             output: {
                 applications: {
+                    applicantEmail: string;
+                    applicantName: string;
+                    applicantPhone: string | null;
                     candidateId: string;
+                    confirmationStatus: "confirmed" | "declined" | "expired" | "pending";
+                    confirmedAt: string | null;
                     createdAt: string;
+                    id: string;
                     jobId: string;
                     notes: string | null;
                     resume: string | null;
+                    source: "admin" | "application" | "import";
                     status: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening";
                     updatedAt: string;
                 }[];
                 createdAt: string;
                 description: string;
                 id: string;
+                isPublic: boolean;
                 location: string | null;
                 maxCapacity: number | null;
                 organizationId: string;
+                publicSlug: string | null;
                 status: "active" | "closed" | "draft";
                 title: string;
                 updatedAt: string;
@@ -104,9 +138,11 @@ export declare const jobRoute: import("hono/hono-base").HonoBase<OrgEnv, {
                 createdAt: string;
                 description: string;
                 id: string;
+                isPublic: boolean;
                 location: string | null;
                 maxCapacity: number | null;
                 organizationId: string;
+                publicSlug: string | null;
                 status: "active" | "closed" | "draft";
                 title: string;
                 updatedAt: string;
@@ -164,6 +200,8 @@ export declare const jobRoute: import("hono/hono-base").HonoBase<OrgEnv, {
                 workType: "hybrid" | "onsite" | "remote";
                 location: string | null;
                 maxCapacity: number | null;
+                publicSlug: string | null;
+                isPublic: boolean;
                 createdAt: string;
                 updatedAt: string;
             };
@@ -209,9 +247,11 @@ export declare const jobRoute: import("hono/hono-base").HonoBase<OrgEnv, {
                 createdAt: string;
                 description: string;
                 id: string;
+                isPublic: boolean;
                 location: string | null;
                 maxCapacity: number | null;
                 organizationId: string;
+                publicSlug: string | null;
                 status: "active" | "closed" | "draft";
                 title: string;
                 updatedAt: string;

@@ -5,6 +5,8 @@ import { authRoute } from "./modules/auth/auth.route.js";
 import { userRoute } from "./modules/user/user.route.js";
 import { organizationRoute } from "./modules/organization/organization.route.js";
 import { jobRoute } from "./modules/job/job.route.js";
+import { candidateRoute } from "./modules/candidate/candidate.route.js";
+import { applicationRoute } from "./modules/application/application.route.js";
 import { requireAuth } from "./modules/auth/session.middleware.js";
 import { HTTPException } from "hono/http-exception";
 import { APIError } from "better-auth/api";
@@ -37,6 +39,8 @@ export const app = new Hono()
     .route("/api/me", userRoute)
     .route("/api/organizations", organizationRoute)
     .route("/api/organizations/:organizationId/jobs", jobRoute)
+    .route("/api/organizations/:organizationId/candidates", candidateRoute)
+    .route("/api/organizations/:organizationId/applications", applicationRoute)
     .get("/health", async (c) => {
     try {
         await db.execute("select 1");

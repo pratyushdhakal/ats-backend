@@ -41,3 +41,12 @@ export declare const jobIdParamSchema: z.ZodObject<{
 export declare const jobIdRouteParamSchema: z.ZodObject<{
     jobId: z.ZodUUID;
 }, z.core.$strip>;
+export declare const getJobsQuerySchema: z.ZodObject<{
+    status: z.ZodOptional<z.ZodEnum<{
+        active: "active";
+        closed: "closed";
+        draft: "draft";
+    }>>;
+    q: z.ZodPipe<z.ZodOptional<z.ZodString>, z.ZodTransform<string | undefined, string | undefined>>;
+}, z.core.$strip>;
+export type GetJobsQuery = z.infer<typeof getJobsQuerySchema>;

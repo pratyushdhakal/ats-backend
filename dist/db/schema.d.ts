@@ -3,6 +3,8 @@ export declare const jobStatusEnum: import("drizzle-orm/pg-core").PgEnum<["draft
 export declare const workTypeEnum: import("drizzle-orm/pg-core").PgEnum<["remote", "onsite", "hybrid"]>;
 export declare const inviteStatusEnum: import("drizzle-orm/pg-core").PgEnum<["active", "max", "revoked"]>;
 export declare const roleEnum: import("drizzle-orm/pg-core").PgEnum<["admin", "user"]>;
+export declare const sourceEnum: import("drizzle-orm/pg-core").PgEnum<["admin", "application", "import"]>;
+export declare const confirmationStatusEnum: import("drizzle-orm/pg-core").PgEnum<["pending", "confirmed", "declined", "expired"]>;
 export declare const organizationTable: import("drizzle-orm/pg-core").PgTableWithColumns<{
     name: "organization";
     schema: undefined;
@@ -369,6 +371,42 @@ export declare const jobTable: import("drizzle-orm/pg-core").PgTableWithColumns<
             identity: undefined;
             generated: undefined;
         }, {}, {}>;
+        publicSlug: import("drizzle-orm/pg-core").PgColumn<{
+            name: "public_slug";
+            tableName: "job";
+            dataType: "string";
+            columnType: "PgVarchar";
+            data: string;
+            driverParam: string;
+            notNull: false;
+            hasDefault: false;
+            isPrimaryKey: false;
+            isAutoincrement: false;
+            hasRuntimeDefault: false;
+            enumValues: [string, ...string[]];
+            baseColumn: never;
+            identity: undefined;
+            generated: undefined;
+        }, {}, {
+            length: 128;
+        }>;
+        isPublic: import("drizzle-orm/pg-core").PgColumn<{
+            name: "is_public";
+            tableName: "job";
+            dataType: "boolean";
+            columnType: "PgBoolean";
+            data: boolean;
+            driverParam: boolean;
+            notNull: true;
+            hasDefault: true;
+            isPrimaryKey: false;
+            isAutoincrement: false;
+            hasRuntimeDefault: false;
+            enumValues: undefined;
+            baseColumn: never;
+            identity: undefined;
+            generated: undefined;
+        }, {}, {}>;
         createdAt: import("drizzle-orm/pg-core").PgColumn<{
             name: "created_at";
             tableName: "job";
@@ -467,7 +505,7 @@ export declare const candidateTable: import("drizzle-orm/pg-core").PgTableWithCo
             name: "email";
             tableName: "candidate";
             dataType: "string";
-            columnType: "PgVarchar";
+            columnType: "PgText";
             data: string;
             driverParam: string;
             notNull: true;
@@ -479,9 +517,7 @@ export declare const candidateTable: import("drizzle-orm/pg-core").PgTableWithCo
             baseColumn: never;
             identity: undefined;
             generated: undefined;
-        }, {}, {
-            length: 255;
-        }>;
+        }, {}, {}>;
         phone: import("drizzle-orm/pg-core").PgColumn<{
             name: "phone";
             tableName: "candidate";
@@ -501,8 +537,25 @@ export declare const candidateTable: import("drizzle-orm/pg-core").PgTableWithCo
         }, {}, {
             length: 20;
         }>;
-        verified: import("drizzle-orm/pg-core").PgColumn<{
-            name: "verified";
+        source: import("drizzle-orm/pg-core").PgColumn<{
+            name: "source";
+            tableName: "candidate";
+            dataType: "string";
+            columnType: "PgEnumColumn";
+            data: "admin" | "application" | "import";
+            driverParam: string;
+            notNull: true;
+            hasDefault: true;
+            isPrimaryKey: false;
+            isAutoincrement: false;
+            hasRuntimeDefault: false;
+            enumValues: ["admin", "application", "import"];
+            baseColumn: never;
+            identity: undefined;
+            generated: undefined;
+        }, {}, {}>;
+        hasConfirmedApplication: import("drizzle-orm/pg-core").PgColumn<{
+            name: "has_confirmed_application";
             tableName: "candidate";
             dataType: "boolean";
             columnType: "PgBoolean";
@@ -559,6 +612,131 @@ export declare const applicationTable: import("drizzle-orm/pg-core").PgTableWith
     name: "application";
     schema: undefined;
     columns: {
+        id: import("drizzle-orm/pg-core").PgColumn<{
+            name: "id";
+            tableName: "application";
+            dataType: "string";
+            columnType: "PgUUID";
+            data: string;
+            driverParam: string;
+            notNull: true;
+            hasDefault: true;
+            isPrimaryKey: true;
+            isAutoincrement: false;
+            hasRuntimeDefault: false;
+            enumValues: undefined;
+            baseColumn: never;
+            identity: undefined;
+            generated: undefined;
+        }, {}, {}>;
+        jobId: import("drizzle-orm/pg-core").PgColumn<{
+            name: "job_id";
+            tableName: "application";
+            dataType: "string";
+            columnType: "PgUUID";
+            data: string;
+            driverParam: string;
+            notNull: true;
+            hasDefault: false;
+            isPrimaryKey: false;
+            isAutoincrement: false;
+            hasRuntimeDefault: false;
+            enumValues: undefined;
+            baseColumn: never;
+            identity: undefined;
+            generated: undefined;
+        }, {}, {}>;
+        candidateId: import("drizzle-orm/pg-core").PgColumn<{
+            name: "candidate_id";
+            tableName: "application";
+            dataType: "string";
+            columnType: "PgUUID";
+            data: string;
+            driverParam: string;
+            notNull: true;
+            hasDefault: false;
+            isPrimaryKey: false;
+            isAutoincrement: false;
+            hasRuntimeDefault: false;
+            enumValues: undefined;
+            baseColumn: never;
+            identity: undefined;
+            generated: undefined;
+        }, {}, {}>;
+        applicantName: import("drizzle-orm/pg-core").PgColumn<{
+            name: "applicant_name";
+            tableName: "application";
+            dataType: "string";
+            columnType: "PgVarchar";
+            data: string;
+            driverParam: string;
+            notNull: true;
+            hasDefault: false;
+            isPrimaryKey: false;
+            isAutoincrement: false;
+            hasRuntimeDefault: false;
+            enumValues: [string, ...string[]];
+            baseColumn: never;
+            identity: undefined;
+            generated: undefined;
+        }, {}, {
+            length: 255;
+        }>;
+        applicantEmail: import("drizzle-orm/pg-core").PgColumn<{
+            name: "applicant_email";
+            tableName: "application";
+            dataType: "string";
+            columnType: "PgVarchar";
+            data: string;
+            driverParam: string;
+            notNull: true;
+            hasDefault: false;
+            isPrimaryKey: false;
+            isAutoincrement: false;
+            hasRuntimeDefault: false;
+            enumValues: [string, ...string[]];
+            baseColumn: never;
+            identity: undefined;
+            generated: undefined;
+        }, {}, {
+            length: 255;
+        }>;
+        applicantPhone: import("drizzle-orm/pg-core").PgColumn<{
+            name: "applicant_phone";
+            tableName: "application";
+            dataType: "string";
+            columnType: "PgVarchar";
+            data: string;
+            driverParam: string;
+            notNull: false;
+            hasDefault: false;
+            isPrimaryKey: false;
+            isAutoincrement: false;
+            hasRuntimeDefault: false;
+            enumValues: [string, ...string[]];
+            baseColumn: never;
+            identity: undefined;
+            generated: undefined;
+        }, {}, {
+            length: 32;
+        }>;
+        resume: import("drizzle-orm/pg-core").PgColumn<{
+            name: "resume";
+            tableName: "application";
+            dataType: "string";
+            columnType: "PgText";
+            data: string;
+            driverParam: string;
+            notNull: false;
+            hasDefault: false;
+            isPrimaryKey: false;
+            isAutoincrement: false;
+            hasRuntimeDefault: false;
+            enumValues: [string, ...string[]];
+            baseColumn: never;
+            identity: undefined;
+            generated: undefined;
+        }, {}, {}>;
         notes: import("drizzle-orm/pg-core").PgColumn<{
             name: "notes";
             tableName: "application";
@@ -593,48 +771,48 @@ export declare const applicationTable: import("drizzle-orm/pg-core").PgTableWith
             identity: undefined;
             generated: undefined;
         }, {}, {}>;
-        resume: import("drizzle-orm/pg-core").PgColumn<{
-            name: "resume";
+        source: import("drizzle-orm/pg-core").PgColumn<{
+            name: "source";
             tableName: "application";
             dataType: "string";
-            columnType: "PgText";
+            columnType: "PgEnumColumn";
+            data: "admin" | "application" | "import";
+            driverParam: string;
+            notNull: true;
+            hasDefault: true;
+            isPrimaryKey: false;
+            isAutoincrement: false;
+            hasRuntimeDefault: false;
+            enumValues: ["admin", "application", "import"];
+            baseColumn: never;
+            identity: undefined;
+            generated: undefined;
+        }, {}, {}>;
+        confirmationStatus: import("drizzle-orm/pg-core").PgColumn<{
+            name: "confirmation_status";
+            tableName: "application";
+            dataType: "string";
+            columnType: "PgEnumColumn";
+            data: "confirmed" | "declined" | "expired" | "pending";
+            driverParam: string;
+            notNull: true;
+            hasDefault: true;
+            isPrimaryKey: false;
+            isAutoincrement: false;
+            hasRuntimeDefault: false;
+            enumValues: ["pending", "confirmed", "declined", "expired"];
+            baseColumn: never;
+            identity: undefined;
+            generated: undefined;
+        }, {}, {}>;
+        confirmedAt: import("drizzle-orm/pg-core").PgColumn<{
+            name: "confirmed_at";
+            tableName: "application";
+            dataType: "string";
+            columnType: "PgTimestampString";
             data: string;
             driverParam: string;
             notNull: false;
-            hasDefault: false;
-            isPrimaryKey: false;
-            isAutoincrement: false;
-            hasRuntimeDefault: false;
-            enumValues: [string, ...string[]];
-            baseColumn: never;
-            identity: undefined;
-            generated: undefined;
-        }, {}, {}>;
-        jobId: import("drizzle-orm/pg-core").PgColumn<{
-            name: "job_id";
-            tableName: "application";
-            dataType: "string";
-            columnType: "PgUUID";
-            data: string;
-            driverParam: string;
-            notNull: true;
-            hasDefault: false;
-            isPrimaryKey: false;
-            isAutoincrement: false;
-            hasRuntimeDefault: false;
-            enumValues: undefined;
-            baseColumn: never;
-            identity: undefined;
-            generated: undefined;
-        }, {}, {}>;
-        candidateId: import("drizzle-orm/pg-core").PgColumn<{
-            name: "candidate_id";
-            tableName: "application";
-            dataType: "string";
-            columnType: "PgUUID";
-            data: string;
-            driverParam: string;
-            notNull: true;
             hasDefault: false;
             isPrimaryKey: false;
             isAutoincrement: false;

@@ -1,9 +1,10 @@
 import { and, count, desc, eq, getTableColumns, ilike, or, sql } from "drizzle-orm"
 import { randomUUID } from "node:crypto"
 import { db } from "../../db/index.js"
-import { applicationTable, jobTable } from "../../db/schema.js"
+import { applicationTable, candidateTable, jobTable } from "../../db/schema.js"
 import { escapeLike } from "../../lib/like.js"
 import { slugify } from "../../lib/slugify.js"
+import { toApplicationSummary } from "../application/application.service.js"
 import type { CreateJobInput, GetJobsQuery, UpdateJobInput } from "./job.schema.js"
 
 const countWhere = (
@@ -61,15 +62,40 @@ export async function getJobs(
 }
 
 export async function getJobById(organizationId: string, jobId: string) {
-  return db.query.jobTable.findFirst({
+  const job = await db.query.jobTable.findFirst({
     where: and(
       eq(jobTable.id, jobId),
       eq(jobTable.organizationId, organizationId)
     ),
-    with: {
-      applications: true,
-    },
   })
+  if (!job) return undefined
+
+  // Same summary shape as list/create (application + job + candidate),
+  // not raw `with: { applications: true }` rows — keeps one frontend type.
+  const rows = await db
+    .select({
+      application: applicationTable,
+      candidate: candidateTable,
+    })
+    .from(applicationTable)
+    .innerJoin(
+      candidateTable,
+      eq(applicationTable.candidateId, candidateTable.id)
+    )
+    .where(
+      and(
+        eq(applicationTable.jobId, job.id),
+        eq(candidateTable.organizationId, organizationId)
+      )
+    )
+    .orderBy(desc(applicationTable.createdAt), desc(applicationTable.id))
+
+  return {
+    ...job,
+    applications: rows.map(({ application, candidate }) =>
+      toApplicationSummary(application, job, candidate)
+    ),
+  }
 }
 
 export async function createJob(organizationId: string, input: CreateJobInput) {
@@ -94,6 +120,9 @@ export async function updateJob(
   jobId: string,
   input: UpdateJobInput
 ) {
+  // publicSlug is stable by design: set once at create, never rotated on
+  // title edits so shared public links don't break. UpdateJobInput carries
+  // no slug field, so `...input` can't overwrite it.
   const [updated] = await db
     .update(jobTable)
     .set({

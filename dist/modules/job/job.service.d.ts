@@ -1,5 +1,5 @@
-import type { CreateJobInput, UpdateJobInput } from "./job.schema.js";
-export declare function getJobs(organizationId: string): Promise<{
+import type { CreateJobInput, GetJobsQuery, UpdateJobInput } from "./job.schema.js";
+export declare function getJobs(organizationId: string, filter: GetJobsQuery): Promise<{
     id: string;
     organizationId: string;
     title: string;
@@ -8,6 +8,8 @@ export declare function getJobs(organizationId: string): Promise<{
     workType: "hybrid" | "onsite" | "remote";
     location: string | null;
     maxCapacity: number | null;
+    publicSlug: string | null;
+    isPublic: boolean;
     createdAt: string;
     updatedAt: string;
     stats: {
@@ -19,20 +21,29 @@ export declare function getJobs(organizationId: string): Promise<{
 }[]>;
 export declare function getJobById(organizationId: string, jobId: string): Promise<{
     applications: {
+        applicantEmail: string;
+        applicantName: string;
+        applicantPhone: string | null;
         candidateId: string;
+        confirmationStatus: "confirmed" | "declined" | "expired" | "pending";
+        confirmedAt: string | null;
         createdAt: string;
+        id: string;
         jobId: string;
         notes: string | null;
         resume: string | null;
+        source: "admin" | "application" | "import";
         status: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening";
         updatedAt: string;
     }[];
     createdAt: string;
     description: string;
     id: string;
+    isPublic: boolean;
     location: string | null;
     maxCapacity: number | null;
     organizationId: string;
+    publicSlug: string | null;
     status: "active" | "closed" | "draft";
     title: string;
     updatedAt: string;
@@ -42,9 +53,11 @@ export declare function createJob(organizationId: string, input: CreateJobInput)
     createdAt: string;
     description: string;
     id: string;
+    isPublic: boolean;
     location: string | null;
     maxCapacity: number | null;
     organizationId: string;
+    publicSlug: string | null;
     status: "active" | "closed" | "draft";
     title: string;
     updatedAt: string;
@@ -59,6 +72,8 @@ export declare function updateJob(organizationId: string, jobId: string, input: 
     workType: "hybrid" | "onsite" | "remote";
     location: string | null;
     maxCapacity: number | null;
+    publicSlug: string | null;
+    isPublic: boolean;
     createdAt: string;
     updatedAt: string;
 }>;
@@ -66,9 +81,11 @@ export declare function deleteJob(organizationId: string, jobId: string): Promis
     createdAt: string;
     description: string;
     id: string;
+    isPublic: boolean;
     location: string | null;
     maxCapacity: number | null;
     organizationId: string;
+    publicSlug: string | null;
     status: "active" | "closed" | "draft";
     title: string;
     updatedAt: string;

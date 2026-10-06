@@ -1,0 +1,43 @@
+import type { CreateApplicationInput } from "./application.schema.js";
+export declare function createApplication(organizationId: string, input: CreateApplicationInput): Promise<{
+    job: {
+        id: string;
+        organizationId: string;
+        title: string;
+        description: string;
+        status: "active" | "closed" | "draft";
+        workType: "hybrid" | "onsite" | "remote";
+        location: string | null;
+        maxCapacity: number | null;
+        publicSlug: string | null;
+        isPublic: boolean;
+        createdAt: string;
+        updatedAt: string;
+    };
+    candidate: {
+        id: string;
+        organizationId: string;
+        name: string;
+        email: string;
+        phone: string;
+        source: "admin" | "application" | "import";
+        hasConfirmedApplication: boolean;
+        createdAt: string;
+        updatedAt: string;
+    };
+    applicantEmail: string;
+    applicantName: string;
+    applicantPhone: string | null;
+    candidateId: string;
+    confirmationStatus: "confirmed" | "declined" | "expired" | "pending";
+    confirmedAt: string | null;
+    createdAt: string;
+    id: string;
+    jobId: string;
+    notes: string | null;
+    resume: string | null;
+    source: "admin" | "application" | "import";
+    status: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening";
+    updatedAt: string;
+} | null>;
+export type CreatedApplication = Awaited<ReturnType<typeof createApplication>>;

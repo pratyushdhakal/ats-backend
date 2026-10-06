@@ -28,6 +28,99 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
     };
 }, "/api/me"> | import("hono/types").MergeSchemaPath<{
     "/": {
+        $post: {
+            output: {
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
+            };
+            outputFormat: "json";
+            status: 400;
+            input: {
+                json: {
+                    jobId: string;
+                    candidateId: string;
+                    status?: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening" | undefined;
+                    notes?: string | undefined;
+                    resume?: string | undefined;
+                };
+            };
+        } | {
+            output: {
+                message: string;
+            };
+            outputFormat: "json";
+            status: 409;
+            input: {
+                json: {
+                    jobId: string;
+                    candidateId: string;
+                    status?: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening" | undefined;
+                    notes?: string | undefined;
+                    resume?: string | undefined;
+                };
+            };
+        } | {
+            output: {
+                job: {
+                    id: string;
+                    organizationId: string;
+                    title: string;
+                    description: string;
+                    status: "active" | "closed" | "draft";
+                    workType: "hybrid" | "onsite" | "remote";
+                    location: string | null;
+                    maxCapacity: number | null;
+                    publicSlug: string | null;
+                    isPublic: boolean;
+                    createdAt: string;
+                    updatedAt: string;
+                };
+                candidate: {
+                    id: string;
+                    organizationId: string;
+                    name: string;
+                    email: string;
+                    phone: string;
+                    source: "admin" | "application" | "import";
+                    hasConfirmedApplication: boolean;
+                    createdAt: string;
+                    updatedAt: string;
+                };
+                applicantEmail: string;
+                applicantName: string;
+                applicantPhone: string | null;
+                candidateId: string;
+                confirmationStatus: "confirmed" | "declined" | "expired" | "pending";
+                confirmedAt: string | null;
+                createdAt: string;
+                id: string;
+                jobId: string;
+                notes: string | null;
+                resume: string | null;
+                source: "admin" | "application" | "import";
+                status: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening";
+                updatedAt: string;
+            };
+            outputFormat: "json";
+            status: 201;
+            input: {
+                json: {
+                    jobId: string;
+                    candidateId: string;
+                    status?: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening" | undefined;
+                    notes?: string | undefined;
+                    resume?: string | undefined;
+                };
+            };
+        };
+    };
+}, "/api/organizations/:organizationId/applications"> | import("hono/types").MergeSchemaPath<{
+    "/": {
         $get: {
             output: {
                 createdAt: string;
@@ -111,6 +204,178 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
         };
     };
 }, "/api/organizations"> | import("hono/types").MergeSchemaPath<{
+    "/": {
+        $get: {
+            output: {
+                createdAt: string;
+                email: string;
+                hasConfirmedApplication: boolean;
+                id: string;
+                name: string;
+                organizationId: string;
+                phone: string;
+                source: "admin" | "application" | "import";
+                updatedAt: string;
+            }[];
+            outputFormat: "json";
+            status: 200;
+            input: {};
+        };
+    };
+} & {
+    "/": {
+        $post: {
+            output: {
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
+            };
+            outputFormat: "json";
+            status: 400;
+            input: {
+                json: {
+                    name: string;
+                    email: string;
+                    phone: string;
+                };
+            };
+        } | {
+            output: {
+                createdAt: string;
+                email: string;
+                hasConfirmedApplication: boolean;
+                id: string;
+                name: string;
+                organizationId: string;
+                phone: string;
+                source: "admin" | "application" | "import";
+                updatedAt: string;
+            };
+            outputFormat: "json";
+            status: 201;
+            input: {
+                json: {
+                    name: string;
+                    email: string;
+                    phone: string;
+                };
+            };
+        } | {
+            output: {
+                message: string;
+                errors: {
+                    email: {
+                        message: string;
+                        type: string;
+                    };
+                };
+            };
+            outputFormat: "json";
+            status: 409;
+            input: {
+                json: {
+                    name: string;
+                    email: string;
+                    phone: string;
+                };
+            };
+        };
+    };
+} & {
+    "/:candidateId": {
+        $put: {
+            output: {
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
+            };
+            outputFormat: "json";
+            status: 400;
+            input: {
+                param: {
+                    candidateId: string;
+                };
+            } & {
+                json: {
+                    name: string;
+                    phone: string;
+                };
+            };
+        } | {
+            output: {
+                id: string;
+                organizationId: string;
+                name: string;
+                email: string;
+                phone: string;
+                source: "admin" | "application" | "import";
+                hasConfirmedApplication: boolean;
+                createdAt: string;
+                updatedAt: string;
+            };
+            outputFormat: "json";
+            status: 200;
+            input: {
+                param: {
+                    candidateId: string;
+                };
+            } & {
+                json: {
+                    name: string;
+                    phone: string;
+                };
+            };
+        };
+    };
+} & {
+    "/:candidateId": {
+        $delete: {
+            output: {
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
+            };
+            outputFormat: "json";
+            status: 400;
+            input: {
+                param: {
+                    candidateId: string;
+                };
+            };
+        } | {
+            output: {
+                createdAt: string;
+                email: string;
+                hasConfirmedApplication: boolean;
+                id: string;
+                name: string;
+                organizationId: string;
+                phone: string;
+                source: "admin" | "application" | "import";
+                updatedAt: string;
+            };
+            outputFormat: "json";
+            status: 200;
+            input: {
+                param: {
+                    candidateId: string;
+                };
+            };
+        };
+    };
+}, "/api/organizations/:organizationId/candidates"> | import("hono/types").MergeSchemaPath<{
     "/login": {
         $post: {
             output: {
@@ -249,6 +514,8 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
                 workType: "hybrid" | "onsite" | "remote";
                 location: string | null;
                 maxCapacity: number | null;
+                publicSlug: string | null;
+                isPublic: boolean;
                 createdAt: string;
                 updatedAt: string;
                 stats: {
@@ -260,7 +527,30 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
             }[];
             outputFormat: "json";
             status: 200;
-            input: {};
+            input: {
+                query: {
+                    status?: "active" | "closed" | "draft" | undefined;
+                    q?: string | undefined;
+                };
+            };
+        } | {
+            output: {
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
+            };
+            outputFormat: "json";
+            status: 400;
+            input: {
+                query: {
+                    status?: "active" | "closed" | "draft" | undefined;
+                    q?: string | undefined;
+                };
+            };
         };
     };
 } & {
@@ -285,20 +575,29 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
         } | {
             output: {
                 applications: {
+                    applicantEmail: string;
+                    applicantName: string;
+                    applicantPhone: string | null;
                     candidateId: string;
+                    confirmationStatus: "confirmed" | "declined" | "expired" | "pending";
+                    confirmedAt: string | null;
                     createdAt: string;
+                    id: string;
                     jobId: string;
                     notes: string | null;
                     resume: string | null;
+                    source: "admin" | "application" | "import";
                     status: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening";
                     updatedAt: string;
                 }[];
                 createdAt: string;
                 description: string;
                 id: string;
+                isPublic: boolean;
                 location: string | null;
                 maxCapacity: number | null;
                 organizationId: string;
+                publicSlug: string | null;
                 status: "active" | "closed" | "draft";
                 title: string;
                 updatedAt: string;
@@ -342,9 +641,11 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
                 createdAt: string;
                 description: string;
                 id: string;
+                isPublic: boolean;
                 location: string | null;
                 maxCapacity: number | null;
                 organizationId: string;
+                publicSlug: string | null;
                 status: "active" | "closed" | "draft";
                 title: string;
                 updatedAt: string;
@@ -402,6 +703,8 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
                 workType: "hybrid" | "onsite" | "remote";
                 location: string | null;
                 maxCapacity: number | null;
+                publicSlug: string | null;
+                isPublic: boolean;
                 createdAt: string;
                 updatedAt: string;
             };
@@ -447,9 +750,11 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
                 createdAt: string;
                 description: string;
                 id: string;
+                isPublic: boolean;
                 location: string | null;
                 maxCapacity: number | null;
                 organizationId: string;
+                publicSlug: string | null;
                 status: "active" | "closed" | "draft";
                 title: string;
                 updatedAt: string;

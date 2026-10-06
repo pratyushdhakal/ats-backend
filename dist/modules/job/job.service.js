@@ -1,10 +1,20 @@
-import { and, count, desc, eq, getTableColumns, sql } from "drizzle-orm";
+import { and, count, desc, eq, getTableColumns, ilike, or, sql } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
 import { db } from "../../db/index.js";
 import { applicationTable, jobTable } from "../../db/schema.js";
+import { escapeLike } from "../../lib/like.js";
+import { slugify } from "../../lib/slugify.js";
 const countWhere = (status) => sql `count(${applicationTable.jobId}) filter (where ${applicationTable.status} = ${status})`.mapWith(Number);
 // Direct port of hireflow `server/services/jobs.ts` (tRPC removed, same
 // org-scoped queries + same stats shape so the jobs table/cards keep working).
-export async function getJobs(organizationId) {
+export async function getJobs(organizationId, 
+// Note: `GetJobsQuery` output always carries a `q` key (zod transform
+// keeps the key, empty -> undefined), so the default spells it out.
+filter) {
+    // `filter.q` arrives pre-normalized by getJobsQuerySchema (trimmed,
+    // empty -> undefined) — matched case-insensitively against title +
+    // location + id::text (partial uuid, same as hireflow client includes()).
+    const qPattern = filter.q ? `%${escapeLike(filter.q)}%` : undefined;
     const rows = await db
         .select({
         ...getTableColumns(jobTable),
@@ -15,7 +25,9 @@ export async function getJobs(organizationId) {
     })
         .from(jobTable)
         .leftJoin(applicationTable, eq(applicationTable.jobId, jobTable.id))
-        .where(eq(jobTable.organizationId, organizationId))
+        .where(and(eq(jobTable.organizationId, organizationId), filter.status ? eq(jobTable.status, filter.status) : undefined, qPattern
+        ? or(ilike(jobTable.title, qPattern), ilike(jobTable.location, qPattern), ilike(sql `${jobTable.id}::text`, qPattern))
+        : undefined))
         .groupBy(jobTable.id)
         .orderBy(desc(jobTable.createdAt), desc(jobTable.id));
     return rows.map(({ totalApplications, toReview, interviewing, hired, ...job }) => ({
@@ -32,11 +44,17 @@ export async function getJobById(organizationId, jobId) {
     });
 }
 export async function createJob(organizationId, input) {
+    // Single-write version of your tx idea: pre-generate the pk so the slug
+    // can be derived from it without insert-null-then-update + transaction.
+    const id = randomUUID();
+    const publicSlug = `${slugify(input.title)}-${id.slice(0, 8)}`;
     const [job] = await db
         .insert(jobTable)
         .values({
+        id,
         organizationId,
         ...input,
+        publicSlug,
     })
         .returning();
     return job;

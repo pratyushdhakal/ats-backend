@@ -5,14 +5,15 @@ import {
 } from "../../lib/applicant-added-email.js"
 import type { CreatedApplication } from "./application.service.js"
 
-function buildApplicationEditUrl(applicationId: string): string {
-  const frontend =
+function buildFrontendHomeUrl(): string {
+  const frontend = (
     process.env.FRONTEND_URL ??
     process.env.CORS_ORIGIN ??
     "http://localhost:3000"
-  // TODO(frontend): point at the real edit page once it exists
-  // (e.g. `/applications/:id/edit`).
-  return `${frontend}/applications/${applicationId}`
+  ).replace(/\/+$/, "")
+  // Generic home link for now. TODO(frontend): point at the real
+  // application page once it exists (org-scoped, e.g. `/:slug/applications`).
+  return `${frontend}/`
 }
 
 // Best-effort notify sent AFTER the transaction commits. Never throws:
@@ -30,7 +31,7 @@ export async function notifyCandidateApplicationCreated(
       candidateName: application.candidate.name,
       jobTitle: application.job.title,
       organizationName,
-      editUrl: buildApplicationEditUrl(application.id),
+      editUrl: buildFrontendHomeUrl(),
     }
     const from = process.env.MAGIC_LINK_FROM ?? "HireFlow <onboarding@resend.dev>"
     const { error } = await resend.emails.send({
