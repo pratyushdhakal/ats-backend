@@ -159,6 +159,9 @@ export const applicationTable = pgTable(
       table.jobId,
       table.confirmationStatus
     ),
+    index("application_candidate_idx").on(table.candidateId),
+    index("application_status_idx").on(table.status),
+    index("application_created_at_idx").on(table.createdAt),
   ]
 )
 

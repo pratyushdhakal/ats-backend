@@ -33,3 +33,13 @@ export const createApplicationSchema = z.object({
 })
 
 export type CreateApplicationInput = z.infer<typeof createApplicationSchema>
+
+// List filters (all optional, combinable): ?status=, ?jobId=, ?candidateId=.
+// Mirrors getJobsQuerySchema style.
+export const getApplicationsQuerySchema = z.object({
+  status: z.enum(APPLICATION_STATUSES).optional(),
+  jobId: z.uuid().optional(),
+  candidateId: z.uuid().optional(),
+})
+
+export type GetApplicationsQuery = z.infer<typeof getApplicationsQuerySchema>

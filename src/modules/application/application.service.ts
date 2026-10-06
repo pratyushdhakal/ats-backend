@@ -1,24 +1,46 @@
-import { and, eq } from "drizzle-orm"
+import { and, desc, eq } from "drizzle-orm"
 import { db } from "../../db/index.js"
 import {
   applicationTable,
   candidateTable,
   jobTable,
 } from "../../db/schema.js"
-import type { CreateApplicationInput } from "./application.schema.js"
+import type {
+  CreateApplicationInput,
+  GetApplicationsQuery,
+} from "./application.schema.js"
 
-// Admin links an existing candidate to an existing job. Both parents must
-// belong to `organizationId`, else null (route -> 404).
-// Applicant fields are snapshotted from the candidate row (NOT NULL columns).
-// Admin links are auto-confirmed: confirmationStatus "confirmed" + confirmedAt
-// + candidate.hasConfirmedApplication = true (mirrors the 0007 backfill).
-// Single transaction with SELECT .. FOR UPDATE on both parents. Residual
-// races are resolved by the DB: 23505 duplicate -> 409, 23503 deleted
-// parent -> 404.
+// Minimal DTO: exactly what hireflow uses today and nothing more.
+// List table (applications-table.tsx): job.id + candidate.id (row key),
+// candidate.name/email, job.title, status, createdAt.
+// Link dialogs (link-candidate/job-dialog.tsx): data.candidate.name,
+// data.job.title for the success toast.
+// Keep list + create shapes identical so queries.ts needs one type.
+function toApplicationSummary(
+  application: typeof applicationTable.$inferSelect,
+  job: typeof jobTable.$inferSelect,
+  candidate: typeof candidateTable.$inferSelect
+) {
+  return {
+    id: application.id,
+    status: application.status,
+    createdAt: application.createdAt,
+    job: { id: job.id, title: job.title },
+    candidate: {
+      id: candidate.id,
+      name: candidate.name,
+      email: candidate.email,
+    },
+  }
+}
+
 export async function createApplication(
   organizationId: string,
   input: CreateApplicationInput
 ) {
+  // Both parents must belong to `organizationId`, else null (route -> 404).
+  // Single transaction with SELECT .. FOR UPDATE on both parents. Residual
+  // races: 23505 duplicate -> 409, 23503 deleted parent -> 404.
   return db.transaction(async (tx) => {
     const [[job], [candidate]] = await Promise.all([
       tx
@@ -69,10 +91,54 @@ export async function createApplication(
       .where(eq(candidateTable.id, candidate.id))
       .returning()
 
-    return { ...application, job, candidate: updatedCandidate ?? candidate }
+    return toApplicationSummary(
+      application,
+      job,
+      updatedCandidate ?? candidate
+    )
   })
 }
 
 export type CreatedApplication = Awaited<
   ReturnType<typeof createApplication>
 >
+
+// Org-scoped list. Application has no organizationId of its own, so scope
+// via both parents (job + candidate must share the same org).
+// Same minimal summary shape as createApplication.
+export async function getApplications(
+  organizationId: string,
+  filter: GetApplicationsQuery
+) {
+  const rows = await db
+    .select({
+      application: applicationTable,
+      job: jobTable,
+      candidate: candidateTable,
+    })
+    .from(applicationTable)
+    .innerJoin(jobTable, eq(applicationTable.jobId, jobTable.id))
+    .innerJoin(
+      candidateTable,
+      eq(applicationTable.candidateId, candidateTable.id)
+    )
+    .where(
+      and(
+        eq(jobTable.organizationId, organizationId),
+        eq(candidateTable.organizationId, organizationId),
+        filter.status ? eq(applicationTable.status, filter.status) : undefined,
+        filter.jobId ? eq(applicationTable.jobId, filter.jobId) : undefined,
+        filter.candidateId
+          ? eq(applicationTable.candidateId, filter.candidateId)
+          : undefined
+      )
+    )
+    .orderBy(desc(applicationTable.createdAt), desc(applicationTable.id))
+
+  return rows.map(({ application, job, candidate }) =>
+    toApplicationSummary(application, job, candidate)
+  )
+}
+
+export type ApplicationList = Awaited<ReturnType<typeof getApplications>>
+export type ApplicationWithRelations = ApplicationList[number]
