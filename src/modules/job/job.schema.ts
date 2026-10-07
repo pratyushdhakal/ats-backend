@@ -63,6 +63,7 @@ export const jobIdRouteParamSchema = jobIdParamSchema.pick({ jobId: true })
 
 export const getJobsQuerySchema = z.object({
   status: z.enum(JOB_STATUSES).optional(),
+  workType: z.enum(WORK_TYPES).optional(),
   q: z
     .string()
     .trim()

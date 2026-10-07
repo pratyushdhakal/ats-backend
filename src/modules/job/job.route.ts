@@ -17,13 +17,14 @@ import {
 // REST replacement for hireflow's tRPC `jobsRouter`.
 // Mounted at /api/organizations/:organizationId/jobs in app.ts, so the
 // org id lives in the mount path — handlers only declare "/" / "/:jobId".
-//   getJobs    (orgUser)  -> GET    /  (?status=, ?q=)
+//   getJobs    (orgUser)  -> GET    /  (?status=, ?workType=, ?q=)
 //   createJob  (orgAdmin) -> POST   /
 //   updateJob  (orgAdmin) -> PUT    /:jobId
 //   deleteJob  (orgAdmin) -> DELETE /:jobId
 //
-// List filters (both optional, combinable):
+// List filters (all optional, combinable):
 //   ?status=<jobStatus> — exact match on job status.
+//   ?workType=<workType> — exact match on work type (remote|onsite|hybrid).
 //   ?q=<search> — case-insensitive partial match on title + location + id
 //     (description excluded to keep list search predictable + fast;
 //     id is uuid cast to text so short-id prefix / full uuid both match).
@@ -41,8 +42,8 @@ export const jobRoute = new Hono<OrgEnv>()
     sValidator("query", getJobsQuerySchema, validationHook),
     async (c) => {
       const membership = c.get("membership")!
-      const { status, q } = c.req.valid("query")
-      const jobs = await getJobs(membership.organization.id, { status, q })
+      const { status, workType, q } = c.req.valid("query")
+      const jobs = await getJobs(membership.organization.id, { status, workType, q })
       return c.json(jobs, 200)
     }
   )

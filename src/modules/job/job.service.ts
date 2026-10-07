@@ -41,6 +41,7 @@ export async function getJobs(
       and(
         eq(jobTable.organizationId, organizationId),
         filter.status ? eq(jobTable.status, filter.status) : undefined,
+        filter.workType ? eq(jobTable.workType, filter.workType) : undefined,
         qPattern
           ? or(
             ilike(jobTable.title, qPattern),
