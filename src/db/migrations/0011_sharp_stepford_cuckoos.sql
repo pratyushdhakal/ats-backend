@@ -1,0 +1,1 @@
+CREATE INDEX "job_org_status_worktype_idx" ON "job" USING btree ("organization_id","status","work_type");

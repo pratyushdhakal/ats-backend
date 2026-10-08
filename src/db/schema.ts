@@ -71,27 +71,37 @@ export const userTable = pgTable("user", {
     .defaultNow(),
 })
 
-export const jobTable = pgTable("job", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  organizationId: uuid("organization_id")
-    .notNull()
-    .references(() => organizationTable.id, { onDelete: "cascade" }),
-  title: varchar("title", { length: 255 }).notNull(),
-  description: text("description").notNull(),
-  status: jobStatusEnum("status").notNull().default("active"),
-  workType: workTypeEnum("work_type").notNull().default("onsite"),
-  location: varchar("location", { length: 255 }),
-  maxCapacity: integer("max_capacity"),
-  publicSlug: varchar("public_slug", { length: 128 }).unique(),
-  isPublic: boolean("is_public").notNull().default(true),
-  createdAt: timestamp("created_at", { mode: "string", withTimezone: true })
-    .notNull()
-    .defaultNow(),
-  updatedAt: timestamp("updated_at", { mode: "string", withTimezone: true })
-    .notNull()
-    .$onUpdate(() => new Date().toISOString())
-    .defaultNow(),
-})
+export const jobTable = pgTable(
+  "job",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizationTable.id, { onDelete: "cascade" }),
+    title: varchar("title", { length: 255 }).notNull(),
+    description: text("description").notNull(),
+    status: jobStatusEnum("status").notNull().default("active"),
+    workType: workTypeEnum("work_type").notNull().default("onsite"),
+    location: varchar("location", { length: 255 }),
+    maxCapacity: integer("max_capacity"),
+    publicSlug: varchar("public_slug", { length: 128 }).unique(),
+    isPublic: boolean("is_public").notNull().default(true),
+    createdAt: timestamp("created_at", { mode: "string", withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { mode: "string", withTimezone: true })
+      .notNull()
+      .$onUpdate(() => new Date().toISOString())
+      .defaultNow(),
+  },
+  (table) => [
+    index("job_org_status_worktype_idx").on(
+      table.organizationId,
+      table.status,
+      table.workType
+    ),
+  ]
+)
 
 export const candidateTable = pgTable(
   "candidate",
