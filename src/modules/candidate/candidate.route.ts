@@ -11,6 +11,7 @@ import {
 import {
   candidateIdRouteParamSchema,
   createCandidateSchema,
+  getCandidatesQuerySchema,
   updateCandidateSchema,
 } from "./candidate.schema.js"
 import {
@@ -21,7 +22,7 @@ import {
 } from "./candidate.service.js"
 
 // Mounted at /api/organizations/:organizationId/candidates in app.ts.
-//   getCandidates   (orgUser)  -> GET    /              -> 200 candidates
+//   getCandidates   (orgUser)  -> GET    / (?excludeJobId=) -> 200 candidates
 //   createCandidate (orgAdmin) -> POST   /              -> 201 candidate
 //   updateCandidate (orgAdmin) -> PUT    /:candidateId  -> 200 candidate
 //   deleteCandidate (orgAdmin) -> DELETE /:candidateId  -> 200 candidate
@@ -33,11 +34,20 @@ const DUPLICATE_EMAIL_MESSAGE =
   "A candidate with this email already exists in this organization"
 
 export const candidateRoute = new Hono<OrgEnv>()
-  .get("/", ...orgUser, async (c) => {
-    const membership = c.get("membership")!
-    const candidates = await getCandidates(membership.organization.id)
-    return c.json(candidates, 200)
-  })
+  .get(
+    "/",
+    ...orgUser,
+    sValidator("query", getCandidatesQuerySchema, validationHook),
+    async (c) => {
+      const membership = c.get("membership")!
+      const filter = c.req.valid("query")
+      const candidates = await getCandidates(
+        membership.organization.id,
+        filter
+      )
+      return c.json(candidates, 200)
+    }
+  )
 
   .post(
     "/",

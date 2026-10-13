@@ -57,3 +57,12 @@ export const candidateIdParamSchema = z.object({
 export const candidateIdRouteParamSchema = candidateIdParamSchema.pick({
   candidateId: true,
 })
+
+// List filter: ?excludeJobId= returns only candidates NOT already linked to
+// that job (anti-join on application). Used by the Link Candidate picker so
+// already-linked candidates never reach the client.
+export const getCandidatesQuerySchema = z.object({
+  excludeJobId: z.uuid().optional(),
+})
+
+export type GetCandidatesQuery = z.infer<typeof getCandidatesQuerySchema>

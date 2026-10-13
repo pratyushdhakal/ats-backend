@@ -1,8 +1,9 @@
-import { and, desc, eq } from "drizzle-orm"
+import { and, desc, eq, notExists } from "drizzle-orm"
 import { db } from "../../db/index.js"
-import { candidateTable } from "../../db/schema.js"
+import { applicationTable, candidateTable } from "../../db/schema.js"
 import type {
   CreateCandidateInput,
+  GetCandidatesQuery,
   UpdateCandidateInput,
 } from "./candidate.schema.js"
 
@@ -23,11 +24,32 @@ export async function createCandidate(
   return candidate
 }
 
-export async function getCandidates(organizationId: string) {
-  return db.query.candidateTable.findMany({
-    where: eq(candidateTable.organizationId, organizationId),
-    orderBy: [desc(candidateTable.createdAt), desc(candidateTable.id)],
-  })
+export async function getCandidates(
+  organizationId: string,
+  filter?: GetCandidatesQuery
+) {
+  return db
+    .select()
+    .from(candidateTable)
+    .where(
+      and(
+        eq(candidateTable.organizationId, organizationId),
+        filter?.excludeJobId
+          ? notExists(
+              db
+                .select()
+                .from(applicationTable)
+                .where(
+                  and(
+                    eq(applicationTable.candidateId, candidateTable.id),
+                    eq(applicationTable.jobId, filter.excludeJobId)
+                  )
+                )
+            )
+          : undefined
+      )
+    )
+    .orderBy(desc(candidateTable.createdAt), desc(candidateTable.id))
 }
 
 export async function updateCandidate(
