@@ -70,6 +70,11 @@ export const getJobsQuerySchema = z.object({
     .max(255, "Search query should be at most 255 characters long")
     .optional()
     .transform((v) => (v ? v : undefined)),
+  // List filter: ?excludeCandidateId= returns only jobs NOT already linked to
+  // that candidate (anti-join on application). Used by the Link Job picker so
+  // already-linked jobs never reach the client. Mirrors
+  // candidates?excludeJobId=.
+  excludeCandidateId: z.uuid().optional(),
 })
 
 export type GetJobsQuery = z.infer<typeof getJobsQuerySchema>

@@ -17,7 +17,7 @@ import {
 // REST replacement for hireflow's tRPC `jobsRouter`.
 // Mounted at /api/organizations/:organizationId/jobs in app.ts, so the
 // org id lives in the mount path — handlers only declare "/" / "/:jobId".
-//   getJobs    (orgUser)  -> GET    /  (?status=, ?workType=, ?q=)
+//   getJobs    (orgUser)  -> GET    /  (?status=, ?workType=, ?q=, ?excludeCandidateId=)
 //   createJob  (orgAdmin) -> POST   /
 //   updateJob  (orgAdmin) -> PUT    /:jobId
 //   deleteJob  (orgAdmin) -> DELETE /:jobId
@@ -30,6 +30,10 @@ import {
 //     id is uuid cast to text so short-id prefix / full uuid both match).
 //     Trimmed by getJobsQuerySchema, empty -> no filter; LIKE wildcards
 //     (% _ \) are escaped so input matches literally.
+//   ?excludeCandidateId=<uuid> — only jobs NOT already linked to that
+//     candidate (anti-join on application, mirrors candidates?excludeJobId=).
+//     Used by the Link Job picker so already-linked jobs never reach the
+//     client.
 // Plus GET one job (orgUser) for edit/detail pages — hireflow only had the
 // list query, the edit dialog was fed from the cached list row.
 // Status codes: list/get 200, create 201, update/delete 200.
@@ -42,8 +46,8 @@ export const jobRoute = new Hono<OrgEnv>()
     sValidator("query", getJobsQuerySchema, validationHook),
     async (c) => {
       const membership = c.get("membership")!
-      const { status, workType, q } = c.req.valid("query")
-      const jobs = await getJobs(membership.organization.id, { status, workType, q })
+      const { status, workType, q, excludeCandidateId } = c.req.valid("query")
+      const jobs = await getJobs(membership.organization.id, { status, workType, q, excludeCandidateId })
       return c.json(jobs, 200)
     }
   )

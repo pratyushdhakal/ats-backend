@@ -1,4 +1,4 @@
-import { and, count, desc, eq, getTableColumns, ilike, or, sql } from "drizzle-orm"
+import { and, count, desc, eq, getTableColumns, ilike, notExists, or, sql } from "drizzle-orm"
 import { randomUUID } from "node:crypto"
 import { db } from "../../db/index.js"
 import { applicationTable, candidateTable, jobTable } from "../../db/schema.js"
@@ -42,6 +42,22 @@ export async function getJobs(
         eq(jobTable.organizationId, organizationId),
         filter.status ? eq(jobTable.status, filter.status) : undefined,
         filter.workType ? eq(jobTable.workType, filter.workType) : undefined,
+        filter.excludeCandidateId
+          ? notExists(
+              db
+                .select()
+                .from(applicationTable)
+                .where(
+                  and(
+                    eq(applicationTable.jobId, jobTable.id),
+                    eq(
+                      applicationTable.candidateId,
+                      filter.excludeCandidateId
+                    )
+                  )
+                )
+            )
+          : undefined,
         qPattern
           ? or(
             ilike(jobTable.title, qPattern),
