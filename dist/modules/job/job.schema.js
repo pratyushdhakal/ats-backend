@@ -49,10 +49,16 @@ export const jobIdParamSchema = z.object({
 export const jobIdRouteParamSchema = jobIdParamSchema.pick({ jobId: true });
 export const getJobsQuerySchema = z.object({
     status: z.enum(JOB_STATUSES).optional(),
+    workType: z.enum(WORK_TYPES).optional(),
     q: z
         .string()
         .trim()
         .max(255, "Search query should be at most 255 characters long")
         .optional()
         .transform((v) => (v ? v : undefined)),
+    // List filter: ?excludeCandidateId= returns only jobs NOT already linked to
+    // that candidate (anti-join on application). Used by the Link Job picker so
+    // already-linked jobs never reach the client. Mirrors
+    // candidates?excludeJobId=.
+    excludeCandidateId: z.uuid().optional(),
 });

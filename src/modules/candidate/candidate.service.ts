@@ -1,5 +1,14 @@
-import { and, desc, eq, notExists } from "drizzle-orm"
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  ilike,
+  notExists,
+  or,
+} from "drizzle-orm"
 import { db } from "../../db/index.js"
+import { escapeLike } from "../../lib/like.js"
 import { applicationTable, candidateTable } from "../../db/schema.js"
 import type {
   CreateCandidateInput,
@@ -28,6 +37,24 @@ export async function getCandidates(
   organizationId: string,
   filter?: GetCandidatesQuery
 ) {
+  // Server-side sort (?sort=name|email|phone|createdAt&order=asc|desc).
+  // No ?sort= -> unchanged createdAt desc. `id` desc always trails as the
+  // stable tiebreaker so equal names/dates keep a deterministic order.
+  const sortColumn =
+    filter?.sort === "name"
+      ? candidateTable.name
+      : filter?.sort === "email"
+        ? candidateTable.email
+        : filter?.sort === "phone"
+          ? candidateTable.phone
+          : filter?.sort === "createdAt"
+            ? candidateTable.createdAt
+            : null
+  // ?q= arrives pre-normalized by getCandidatesQuerySchema (trimmed,
+  // empty -> undefined) — matched case-insensitively against name + email +
+  // phone (no id: searches target human fields; email is already the
+  // unique handle), wildcard-escaped so % _ \ are matched literally.
+  const qPattern = filter?.q ? `%${escapeLike(filter.q)}%` : undefined
   return db
     .select()
     .from(candidateTable)
@@ -46,10 +73,22 @@ export async function getCandidates(
                   )
                 )
             )
+          : undefined,
+        qPattern
+          ? or(
+              ilike(candidateTable.name, qPattern),
+              ilike(candidateTable.email, qPattern),
+              ilike(candidateTable.phone, qPattern)
+            )
           : undefined
       )
     )
-    .orderBy(desc(candidateTable.createdAt), desc(candidateTable.id))
+    .orderBy(
+      sortColumn
+        ? (filter?.order === "asc" ? asc(sortColumn) : desc(sortColumn))
+        : desc(candidateTable.createdAt),
+      desc(candidateTable.id)
+    )
 }
 
 export async function updateCandidate(

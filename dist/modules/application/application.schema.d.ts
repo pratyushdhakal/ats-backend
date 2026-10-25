@@ -11,7 +11,20 @@ export declare const createApplicationSchema: z.ZodObject<{
         rejected: "rejected";
         screening: "screening";
     }>>>;
-    notes: z.ZodOptional<z.ZodString>;
-    resume: z.ZodOptional<z.ZodString>;
+    notes: z.ZodPipe<z.ZodOptional<z.ZodNullable<z.ZodString>>, z.ZodTransform<string | null, string | null | undefined>>;
+    resume: z.ZodPipe<z.ZodOptional<z.ZodNullable<z.ZodString>>, z.ZodTransform<string | null, string | null | undefined>>;
 }, z.core.$strip>;
 export type CreateApplicationInput = z.infer<typeof createApplicationSchema>;
+export declare const getApplicationsQuerySchema: z.ZodObject<{
+    status: z.ZodOptional<z.ZodEnum<{
+        applied: "applied";
+        hired: "hired";
+        interview: "interview";
+        offer: "offer";
+        rejected: "rejected";
+        screening: "screening";
+    }>>;
+    jobId: z.ZodOptional<z.ZodUUID>;
+    candidateId: z.ZodOptional<z.ZodUUID>;
+}, z.core.$strip>;
+export type GetApplicationsQuery = z.infer<typeof getApplicationsQuerySchema>;

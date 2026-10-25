@@ -21,20 +21,18 @@ export declare function getJobs(organizationId: string, filter: GetJobsQuery): P
 }[]>;
 export declare function getJobById(organizationId: string, jobId: string): Promise<{
     applications: {
-        applicantEmail: string;
-        applicantName: string;
-        applicantPhone: string | null;
-        candidateId: string;
-        confirmationStatus: "confirmed" | "declined" | "expired" | "pending";
-        confirmedAt: string | null;
-        createdAt: string;
         id: string;
-        jobId: string;
-        notes: string | null;
-        resume: string | null;
-        source: "admin" | "application" | "import";
         status: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening";
-        updatedAt: string;
+        createdAt: string;
+        job: {
+            id: string;
+            title: string;
+        };
+        candidate: {
+            id: string;
+            name: string;
+            email: string;
+        };
     }[];
     createdAt: string;
     description: string;

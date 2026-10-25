@@ -70,6 +70,10 @@ export declare const organizationRoute: import("hono/hono-base").HonoBase<OrgEnv
                     canLeave: boolean;
                     canEditName: boolean;
                     canInvite: boolean;
+                    canCreateJob: boolean;
+                    canEditJob: boolean;
+                    canDeleteJob: boolean;
+                    canCreateApplication: boolean;
                 };
                 createdAt: string;
                 updatedAt: string;

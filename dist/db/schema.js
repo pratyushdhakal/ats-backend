@@ -68,7 +68,9 @@ export const jobTable = pgTable("job", {
         .notNull()
         .$onUpdate(() => new Date().toISOString())
         .defaultNow(),
-});
+}, (table) => [
+    index("job_org_status_worktype_idx").on(table.organizationId, table.status, table.workType),
+]);
 export const candidateTable = pgTable("candidate", {
     id: uuid("id").primaryKey().defaultRandom(),
     organizationId: uuid("organization_id")
@@ -121,6 +123,9 @@ export const applicationTable = pgTable("application", {
 }, (table) => [
     uniqueIndex("application_job_candidate_uq").on(table.jobId, table.candidateId),
     index("application_job_confirmation_idx").on(table.jobId, table.confirmationStatus),
+    index("application_candidate_idx").on(table.candidateId),
+    index("application_status_idx").on(table.status),
+    index("application_created_at_idx").on(table.createdAt),
 ]);
 export const organizationUserTable = pgTable("organization_user", {
     role: roleEnum("role").notNull().default("user"),

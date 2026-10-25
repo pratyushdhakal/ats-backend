@@ -47,3 +47,32 @@ export const candidateIdParamSchema = z.object({
 export const candidateIdRouteParamSchema = candidateIdParamSchema.pick({
     candidateId: true,
 });
+// List filter + sort + search: ?excludeJobId= returns only candidates NOT
+// already linked to that job (anti-join on application). Used by the Link
+// Candidate picker so already-linked candidates never reach the client.
+// ?sort= + ?order= sort the list server-side (pipeline: name → email →
+// phone → createdAt). Defaults to createdAt desc (added) + id desc, the
+// pre-sort behavior. Fields/enum are append-only; the candidates table's
+// sortable headers mirror CANDIDATE_SORT_FIELDS.
+// ?q= is free-text search — matched case-insensitively against name +
+// email + phone (same escapeLike pattern as the jobs ?q=).
+export const CANDIDATE_SORT_FIELDS = [
+    "name",
+    "email",
+    "phone",
+    "createdAt",
+];
+export const CANDIDATE_SORT_ORDERS = ["asc", "desc"];
+export const getCandidatesQuerySchema = z.object({
+    excludeJobId: z.uuid().optional(),
+    sort: z.enum(CANDIDATE_SORT_FIELDS).optional(),
+    order: z.enum(CANDIDATE_SORT_ORDERS).optional(),
+    // Trim + cap here so "" / whitespace-only arrives as undefined and the
+    // service skips the LIKE clause entirely (mirrors getJobsQuerySchema.q).
+    q: z
+        .string()
+        .trim()
+        .max(255, "Search query should be at most 255 characters long")
+        .optional()
+        .transform((v) => (v ? v : undefined)),
+});

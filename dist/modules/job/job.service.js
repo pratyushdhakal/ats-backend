@@ -1,9 +1,10 @@
-import { and, count, desc, eq, getTableColumns, ilike, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, getTableColumns, ilike, notExists, or, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { db } from "../../db/index.js";
-import { applicationTable, jobTable } from "../../db/schema.js";
+import { applicationTable, candidateTable, jobTable } from "../../db/schema.js";
 import { escapeLike } from "../../lib/like.js";
 import { slugify } from "../../lib/slugify.js";
+import { toApplicationSummary } from "../application/application.service.js";
 const countWhere = (status) => sql `count(${applicationTable.jobId}) filter (where ${applicationTable.status} = ${status})`.mapWith(Number);
 // Direct port of hireflow `server/services/jobs.ts` (tRPC removed, same
 // org-scoped queries + same stats shape so the jobs table/cards keep working).
@@ -25,7 +26,12 @@ filter) {
     })
         .from(jobTable)
         .leftJoin(applicationTable, eq(applicationTable.jobId, jobTable.id))
-        .where(and(eq(jobTable.organizationId, organizationId), filter.status ? eq(jobTable.status, filter.status) : undefined, qPattern
+        .where(and(eq(jobTable.organizationId, organizationId), filter.status ? eq(jobTable.status, filter.status) : undefined, filter.workType ? eq(jobTable.workType, filter.workType) : undefined, filter.excludeCandidateId
+        ? notExists(db
+            .select()
+            .from(applicationTable)
+            .where(and(eq(applicationTable.jobId, jobTable.id), eq(applicationTable.candidateId, filter.excludeCandidateId))))
+        : undefined, qPattern
         ? or(ilike(jobTable.title, qPattern), ilike(jobTable.location, qPattern), ilike(sql `${jobTable.id}::text`, qPattern))
         : undefined))
         .groupBy(jobTable.id)
@@ -36,12 +42,26 @@ filter) {
     }));
 }
 export async function getJobById(organizationId, jobId) {
-    return db.query.jobTable.findFirst({
+    const job = await db.query.jobTable.findFirst({
         where: and(eq(jobTable.id, jobId), eq(jobTable.organizationId, organizationId)),
-        with: {
-            applications: true,
-        },
     });
+    if (!job)
+        return undefined;
+    // Same summary shape as list/create (application + job + candidate),
+    // not raw `with: { applications: true }` rows — keeps one frontend type.
+    const rows = await db
+        .select({
+        application: applicationTable,
+        candidate: candidateTable,
+    })
+        .from(applicationTable)
+        .innerJoin(candidateTable, eq(applicationTable.candidateId, candidateTable.id))
+        .where(and(eq(applicationTable.jobId, job.id), eq(candidateTable.organizationId, organizationId)))
+        .orderBy(desc(applicationTable.createdAt), desc(applicationTable.id));
+    return {
+        ...job,
+        applications: rows.map(({ application, candidate }) => toApplicationSummary(application, job, candidate)),
+    };
 }
 export async function createJob(organizationId, input) {
     // Single-write version of your tx idea: pre-generate the pk so the slug
@@ -60,6 +80,9 @@ export async function createJob(organizationId, input) {
     return job;
 }
 export async function updateJob(organizationId, jobId, input) {
+    // publicSlug is stable by design: set once at create, never rotated on
+    // title edits so shared public links don't break. UpdateJobInput carries
+    // no slug field, so `...input` can't overwrite it.
     const [updated] = await db
         .update(jobTable)
         .set({

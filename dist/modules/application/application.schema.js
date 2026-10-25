@@ -12,10 +12,25 @@ export const APPLICATION_STATUSES = [
     "hired",
     "rejected",
 ];
+// Optional free-text: trim, cap length, empty -> null (DB stores NULL,
+// never whitespace-only). Mirrors job-schema nullableText pattern.
+const optionalTrimmedText = (max, label) => z
+    .string()
+    .trim()
+    .max(max, `${label} should be at most ${max} characters long`)
+    .nullish()
+    .transform((v) => v || null);
 export const createApplicationSchema = z.object({
     jobId: z.uuid(),
     candidateId: z.uuid(),
     status: z.enum(APPLICATION_STATUSES).optional().default("applied"),
-    notes: z.string().optional(),
-    resume: z.string().optional(),
+    notes: optionalTrimmedText(5000, "Notes"),
+    resume: optionalTrimmedText(2048, "Resume"),
+});
+// List filters (all optional, combinable): ?status=, ?jobId=, ?candidateId=.
+// Mirrors getJobsQuerySchema style.
+export const getApplicationsQuerySchema = z.object({
+    status: z.enum(APPLICATION_STATUSES).optional(),
+    jobId: z.uuid().optional(),
+    candidateId: z.uuid().optional(),
 });

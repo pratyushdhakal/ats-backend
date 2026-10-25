@@ -52,7 +52,8 @@ export async function getOrganizations(userId) {
 }
 // Mirrors hireflow's organization.getPermissions: flags derived per request
 // from membership, so the frontend can gate UI (edit name, invites,
-// member actions, danger zone) without duplicating role logic client-side.
+// member actions, danger zone, jobs, applications) without duplicating
+// role logic client-side.
 export function getOrgPermissions(membership) {
     const isOwner = membership.userId === membership.organization.ownerId;
     const isAdmin = membership.role === "admin";
@@ -66,5 +67,9 @@ export function getOrgPermissions(membership) {
         canLeave: !isOwner,
         canEditName: isOwner,
         canInvite: isAdmin,
+        canCreateJob: isAdmin,
+        canEditJob: isAdmin,
+        canDeleteJob: isAdmin,
+        canCreateApplication: isAdmin,
     };
 }

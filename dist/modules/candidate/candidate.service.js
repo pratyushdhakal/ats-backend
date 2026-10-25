@@ -1,6 +1,7 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, notExists, or, } from "drizzle-orm";
 import { db } from "../../db/index.js";
-import { candidateTable } from "../../db/schema.js";
+import { escapeLike } from "../../lib/like.js";
+import { applicationTable, candidateTable } from "../../db/schema.js";
 // Admin-created candidate. `source` is always "admin" here (public
 // applications will create candidates with source "application").
 export async function createCandidate(organizationId, input) {
@@ -14,11 +15,38 @@ export async function createCandidate(organizationId, input) {
         .returning();
     return candidate;
 }
-export async function getCandidates(organizationId) {
-    return db.query.candidateTable.findMany({
-        where: eq(candidateTable.organizationId, organizationId),
-        orderBy: [desc(candidateTable.createdAt), desc(candidateTable.id)],
-    });
+export async function getCandidates(organizationId, filter) {
+    // Server-side sort (?sort=name|email|phone|createdAt&order=asc|desc).
+    // No ?sort= -> unchanged createdAt desc. `id` desc always trails as the
+    // stable tiebreaker so equal names/dates keep a deterministic order.
+    const sortColumn = filter?.sort === "name"
+        ? candidateTable.name
+        : filter?.sort === "email"
+            ? candidateTable.email
+            : filter?.sort === "phone"
+                ? candidateTable.phone
+                : filter?.sort === "createdAt"
+                    ? candidateTable.createdAt
+                    : null;
+    // ?q= arrives pre-normalized by getCandidatesQuerySchema (trimmed,
+    // empty -> undefined) — matched case-insensitively against name + email +
+    // phone (no id: searches target human fields; email is already the
+    // unique handle), wildcard-escaped so % _ \ are matched literally.
+    const qPattern = filter?.q ? `%${escapeLike(filter.q)}%` : undefined;
+    return db
+        .select()
+        .from(candidateTable)
+        .where(and(eq(candidateTable.organizationId, organizationId), filter?.excludeJobId
+        ? notExists(db
+            .select()
+            .from(applicationTable)
+            .where(and(eq(applicationTable.candidateId, candidateTable.id), eq(applicationTable.jobId, filter.excludeJobId))))
+        : undefined, qPattern
+        ? or(ilike(candidateTable.name, qPattern), ilike(candidateTable.email, qPattern), ilike(candidateTable.phone, qPattern))
+        : undefined))
+        .orderBy(sortColumn
+        ? (filter?.order === "asc" ? asc(sortColumn) : desc(sortColumn))
+        : desc(candidateTable.createdAt), desc(candidateTable.id));
 }
 export async function updateCandidate(organizationId, candidateId, input) {
     const [updated] = await db

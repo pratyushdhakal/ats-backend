@@ -3,19 +3,46 @@ export declare const candidateRoute: import("hono/hono-base").HonoBase<OrgEnv, {
     "/": {
         $get: {
             output: {
-                createdAt: string;
-                email: string;
-                hasConfirmedApplication: boolean;
                 id: string;
-                name: string;
                 organizationId: string;
+                name: string;
+                email: string;
                 phone: string;
                 source: "admin" | "application" | "import";
+                hasConfirmedApplication: boolean;
+                createdAt: string;
                 updatedAt: string;
             }[];
             outputFormat: "json";
             status: 200;
-            input: {};
+            input: {
+                query: {
+                    excludeJobId?: string | undefined;
+                    sort?: "createdAt" | "email" | "name" | "phone" | undefined;
+                    order?: "asc" | "desc" | undefined;
+                    q?: string | undefined;
+                };
+            };
+        } | {
+            output: {
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
+            };
+            outputFormat: "json";
+            status: 400;
+            input: {
+                query: {
+                    excludeJobId?: string | undefined;
+                    sort?: "createdAt" | "email" | "name" | "phone" | undefined;
+                    order?: "asc" | "desc" | undefined;
+                    q?: string | undefined;
+                };
+            };
         };
     };
 } & {

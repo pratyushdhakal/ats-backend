@@ -1,4 +1,4 @@
-import type { CreateCandidateInput, UpdateCandidateInput } from "./candidate.schema.js";
+import type { CreateCandidateInput, GetCandidatesQuery, UpdateCandidateInput } from "./candidate.schema.js";
 export declare function createCandidate(organizationId: string, input: CreateCandidateInput): Promise<{
     createdAt: string;
     email: string;
@@ -10,15 +10,15 @@ export declare function createCandidate(organizationId: string, input: CreateCan
     source: "admin" | "application" | "import";
     updatedAt: string;
 }>;
-export declare function getCandidates(organizationId: string): Promise<{
-    createdAt: string;
-    email: string;
-    hasConfirmedApplication: boolean;
+export declare function getCandidates(organizationId: string, filter?: GetCandidatesQuery): Promise<{
     id: string;
-    name: string;
     organizationId: string;
+    name: string;
+    email: string;
     phone: string;
     source: "admin" | "application" | "import";
+    hasConfirmedApplication: boolean;
+    createdAt: string;
     updatedAt: string;
 }[]>;
 export declare function updateCandidate(organizationId: string, candidateId: string, input: UpdateCandidateInput): Promise<{

@@ -27,7 +27,9 @@ export declare const jobRoute: import("hono/hono-base").HonoBase<OrgEnv, {
             input: {
                 query: {
                     status?: "active" | "closed" | "draft" | undefined;
+                    workType?: "hybrid" | "onsite" | "remote" | undefined;
                     q?: string | undefined;
+                    excludeCandidateId?: string | undefined;
                 };
             };
         } | {
@@ -45,7 +47,9 @@ export declare const jobRoute: import("hono/hono-base").HonoBase<OrgEnv, {
             input: {
                 query: {
                     status?: "active" | "closed" | "draft" | undefined;
+                    workType?: "hybrid" | "onsite" | "remote" | undefined;
                     q?: string | undefined;
+                    excludeCandidateId?: string | undefined;
                 };
             };
         };
@@ -72,20 +76,18 @@ export declare const jobRoute: import("hono/hono-base").HonoBase<OrgEnv, {
         } | {
             output: {
                 applications: {
-                    applicantEmail: string;
-                    applicantName: string;
-                    applicantPhone: string | null;
-                    candidateId: string;
-                    confirmationStatus: "confirmed" | "declined" | "expired" | "pending";
-                    confirmedAt: string | null;
-                    createdAt: string;
                     id: string;
-                    jobId: string;
-                    notes: string | null;
-                    resume: string | null;
-                    source: "admin" | "application" | "import";
                     status: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening";
-                    updatedAt: string;
+                    createdAt: string;
+                    job: {
+                        id: string;
+                        title: string;
+                    };
+                    candidate: {
+                        id: string;
+                        name: string;
+                        email: string;
+                    };
                 }[];
                 createdAt: string;
                 description: string;

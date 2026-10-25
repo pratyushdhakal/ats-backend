@@ -4,10 +4,10 @@ import { HTTPException } from "hono/http-exception";
 import { validationHook } from "../../lib/validation-error.js";
 import { isUniqueViolation } from "../../lib/pg-error.js";
 import { orgAdmin, orgUser, } from "../organization/organization.middleware.js";
-import { candidateIdRouteParamSchema, createCandidateSchema, updateCandidateSchema, } from "./candidate.schema.js";
+import { candidateIdRouteParamSchema, createCandidateSchema, getCandidatesQuerySchema, updateCandidateSchema, } from "./candidate.schema.js";
 import { createCandidate, deleteCandidate, getCandidates, updateCandidate, } from "./candidate.service.js";
 // Mounted at /api/organizations/:organizationId/candidates in app.ts.
-//   getCandidates   (orgUser)  -> GET    /              -> 200 candidates
+//   getCandidates   (orgUser)  -> GET    / (?excludeJobId=) -> 200 candidates
 //   createCandidate (orgAdmin) -> POST   /              -> 201 candidate
 //   updateCandidate (orgAdmin) -> PUT    /:candidateId  -> 200 candidate
 //   deleteCandidate (orgAdmin) -> DELETE /:candidateId  -> 200 candidate
@@ -17,9 +17,10 @@ import { createCandidate, deleteCandidate, getCandidates, updateCandidate, } fro
 // Unauthenticated -> 401, non-member / non-admin -> 403, unknown id -> 404.
 const DUPLICATE_EMAIL_MESSAGE = "A candidate with this email already exists in this organization";
 export const candidateRoute = new Hono()
-    .get("/", ...orgUser, async (c) => {
+    .get("/", ...orgUser, sValidator("query", getCandidatesQuerySchema, validationHook), async (c) => {
     const membership = c.get("membership");
-    const candidates = await getCandidates(membership.organization.id);
+    const filter = c.req.valid("query");
+    const candidates = await getCandidates(membership.organization.id, filter);
     return c.json(candidates, 200);
 })
     .post("/", ...orgAdmin, sValidator("json", createCandidateSchema, validationHook), async (c) => {

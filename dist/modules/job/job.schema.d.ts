@@ -47,6 +47,12 @@ export declare const getJobsQuerySchema: z.ZodObject<{
         closed: "closed";
         draft: "draft";
     }>>;
+    workType: z.ZodOptional<z.ZodEnum<{
+        hybrid: "hybrid";
+        onsite: "onsite";
+        remote: "remote";
+    }>>;
     q: z.ZodPipe<z.ZodOptional<z.ZodString>, z.ZodTransform<string | undefined, string | undefined>>;
+    excludeCandidateId: z.ZodOptional<z.ZodUUID>;
 }, z.core.$strip>;
 export type GetJobsQuery = z.infer<typeof getJobsQuerySchema>;
