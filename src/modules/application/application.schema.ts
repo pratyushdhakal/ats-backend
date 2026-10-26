@@ -43,3 +43,17 @@ export const getApplicationsQuerySchema = z.object({
 })
 
 export type GetApplicationsQuery = z.infer<typeof getApplicationsQuerySchema>
+
+export const applicationIdParamSchema = z.object({
+  organizationId: z.uuid(),
+  applicationId: z.uuid(),
+})
+
+// Validates only the child-router segment. `sValidator("param")` inside the
+// mounted `applicationRoute` must not require `organizationId` (owned by the
+// mount path in `app.ts` and already checked by `requireMembership`) — zod
+// strips unknown keys, so this succeeds whether or not the parent param is
+// merged into `c.req.param()`. Mirrors candidateIdRouteParamSchema.
+export const applicationIdRouteParamSchema = applicationIdParamSchema.pick({
+  applicationId: true,
+})
