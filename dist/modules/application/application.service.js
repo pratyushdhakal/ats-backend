@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { db } from "../../db/index.js";
 import { applicationTable, candidateTable, jobTable, } from "../../db/schema.js";
 // Minimal DTO: exactly what hireflow uses today and nothing more.
@@ -92,4 +92,70 @@ export async function getApplications(organizationId, filter) {
         : undefined))
         .orderBy(desc(applicationTable.createdAt), desc(applicationTable.id));
     return rows.map(({ application, job, candidate }) => toApplicationSummary(application, job, candidate));
+}
+// Org-scoped hard delete. Application has no organizationId of its own, so
+// scope through the job parent (same rule as getApplications: both parents
+// share the org). The candidate parent inherits the job's org by app-level
+// invariant (a link only ever joins two same-org parents — create + FK
+// cascade keep that true), so checking the job is sufficient to block
+// cross-org deletes.
+// The subquery + .returning() make the scope check and the "did it exist"
+// check one atomic statement: an id belonging to another org deletes 0 rows
+// here and the route maps that to 404 — no cross-org existence leak.
+// Mirrors createApplication's admin-input invariant: it sets the link
+// candidate's hasConfirmedApplication = true, so this flips it back to false
+// when the deleted application was that candidate's last one — otherwise the
+// Verified badge would go stale on candidates-table.tsx. The candidate-row
+// FOR UPDATE lock serializes the "any applications left?" check between two
+// concurrent deletes of a candidate's last applications (READ COMMITTED only
+// sees committed state, so the task is to wait for which commit wins).
+export async function deleteApplication(organizationId, applicationId) {
+    return db.transaction(async (tx) => {
+        const [deleted] = await tx
+            .delete(applicationTable)
+            .where(and(eq(applicationTable.id, applicationId), inArray(applicationTable.jobId, db
+            .select({ id: jobTable.id })
+            .from(jobTable)
+            .where(eq(jobTable.organizationId, organizationId)))))
+            .returning();
+        if (!deleted)
+            return null;
+        const [candidateRow] = await tx
+            .select()
+            .from(candidateTable)
+            .where(eq(candidateTable.id, deleted.candidateId))
+            .limit(1)
+            .for("update");
+        // Parent gone mid-transaction (concurrent candidate delete cascading
+        // rows) — the delete already happened, treat it as not-found.
+        if (!candidateRow)
+            return null;
+        const [remaining] = await tx
+            .select({ id: applicationTable.id })
+            .from(applicationTable)
+            .where(eq(applicationTable.candidateId, candidateRow.id))
+            .limit(1);
+        if (remaining === undefined && candidateRow.hasConfirmedApplication) {
+            await tx
+                .update(candidateTable)
+                .set({ hasConfirmedApplication: false })
+                .where(eq(candidateTable.id, candidateRow.id));
+        }
+        // Summary re-select so the route can return the same
+        // toApplicationSummary shape as getApplications / createApplication,
+        // keeping queries.ts on a single ApplicationItem type.
+        const [deletedJob] = await tx
+            .select()
+            .from(jobTable)
+            .where(eq(jobTable.id, deleted.jobId))
+            .limit(1);
+        const [deletedCandidate] = await tx
+            .select()
+            .from(candidateTable)
+            .where(eq(candidateTable.id, deleted.candidateId))
+            .limit(1);
+        if (!deletedJob || !deletedCandidate)
+            return null;
+        return toApplicationSummary(deleted, deletedJob, deletedCandidate);
+    });
 }

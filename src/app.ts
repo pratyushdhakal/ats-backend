@@ -7,6 +7,7 @@ import { organizationRoute } from "./modules/organization/organization.route.js"
 import { jobRoute } from "./modules/job/job.route.js"
 import { candidateRoute } from "./modules/candidate/candidate.route.js"
 import { applicationRoute } from "./modules/application/application.route.js"
+import { publicRoute } from "./modules/public/public.route.js"
 import { requireAuth, type AuthEnv } from "./modules/auth/session.middleware.js"
 import { HTTPException } from "hono/http-exception"
 import { APIError } from "better-auth/api"
@@ -40,6 +41,9 @@ export const app = new Hono<AuthEnv>()
       credentials: true,
     })
   )
+  // Public routes carry no auth; mount them first so the frontend's
+  // `hc<AppType>` always exposes them regardless of auth middleware order.
+  .route("/api/public", publicRoute)
   .route("/api/auth", authRoute)
   .route("/api/me", userRoute)
   .route("/api/organizations", organizationRoute)

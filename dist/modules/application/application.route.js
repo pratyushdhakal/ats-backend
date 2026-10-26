@@ -4,15 +4,20 @@ import { HTTPException } from "hono/http-exception";
 import { validationHook } from "../../lib/validation-error.js";
 import { isForeignKeyViolation, isUniqueViolation, } from "../../lib/pg-error.js";
 import { orgAdmin, orgUser, } from "../organization/organization.middleware.js";
-import { createApplicationSchema, getApplicationsQuerySchema, } from "./application.schema.js";
-import { createApplication, getApplications } from "./application.service.js";
+import { applicationIdRouteParamSchema, createApplicationSchema, getApplicationsQuerySchema, } from "./application.schema.js";
+import { createApplication, deleteApplication, getApplications, } from "./application.service.js";
 import { notifyCandidateApplicationCreated } from "./application.notify.js";
 // Mounted at /api/organizations/:organizationId/applications in app.ts.
-//   getApplications   (orgUser)  -> GET    /  (?status=, ?jobId=, ?candidateId=)
-//   createApplication (orgAdmin) -> POST   /
+//   getApplications    (orgUser)  -> GET    /
+//                                  (?status=, ?jobId=, ?candidateId=)
+//   createApplication  (orgAdmin) -> POST   /
+//   deleteApplication  (orgAdmin) -> DELETE /:applicationId
 // POST: 201 -> application + job + candidate. 400 validation,
 // 409 duplicate link, 404 unknown/cross-org job or candidate.
 // 401/403 via orgAdmin. GET list: 200, 401/403 via orgUser.
+// DELETE: 200 -> same summary shape as list/create (one ApplicationItem
+// type on the frontend). 404 unknown or cross-org id (both delete 0 rows
+// server-side, no cross-org existence leak). 401/403 via orgAdmin.
 const DUPLICATE_LINK_MESSAGE = "This candidate is already linked to this job";
 const NOT_FOUND_MESSAGE = "Job or candidate not found";
 export const applicationRoute = new Hono()
@@ -45,4 +50,13 @@ export const applicationRoute = new Hono()
     }
     await notifyCandidateApplicationCreated(application, membership.organization.name);
     return c.json(application, 201);
+})
+    .delete("/:applicationId", ...orgAdmin, sValidator("param", applicationIdRouteParamSchema, validationHook), async (c) => {
+    const membership = c.get("membership");
+    const { applicationId } = c.req.valid("param");
+    const deleted = await deleteApplication(membership.organization.id, applicationId);
+    if (!deleted) {
+        throw new HTTPException(404, { message: "Application not found" });
+    }
+    return c.json(deleted, 200);
 });

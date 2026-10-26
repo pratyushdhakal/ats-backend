@@ -127,6 +127,57 @@ export const applicationTable = pgTable("application", {
     index("application_status_idx").on(table.status),
     index("application_created_at_idx").on(table.createdAt),
 ]);
+// ---------------------------------------------------------------
+// CANDIDATE_SESSION — "this browser already proved it's this person"
+// One row per (candidate, browser). Created when a confirm token is
+// used; lets repeat applications skip the confirm-email step.
+// TTL = 90d, sliding on use (constants live in the application
+// service, not here). Revoke-all = delete rows for the candidate
+// (FK cascade does it).
+// ---------------------------------------------------------------
+export const candidateSessionTable = pgTable("candidate_session", {
+    id: uuid("id").primaryKey().defaultRandom(),
+    candidateId: uuid("candidate_id")
+        .notNull()
+        .references(() => candidateTable.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull(), // sha256(token) base64url — never raw
+    expiresAt: timestamp("expires_at", { mode: "string", withTimezone: true })
+        .notNull(),
+    createdAt: timestamp("created_at", { mode: "string", withTimezone: true })
+        .notNull()
+        .defaultNow(),
+    lastUsedAt: timestamp("last_used_at", { mode: "string", withTimezone: true })
+        .notNull()
+        .defaultNow(),
+}, (table) => [
+    uniqueIndex("candidate_session_token_uq").on(table.tokenHash),
+    index("candidate_session_candidate_idx").on(table.candidateId),
+    index("candidate_session_expires_at_idx").on(table.expiresAt),
+]);
+// ---------------------------------------------------------------
+// APPLICATION_TOKEN — the one-time confirm/edit link.
+// purpose: 'confirm' | 'edit' (zod-validated in the service, not a
+// pg enum, so extending is cheap). usedAt null until clicked; hash
+// lookup + expiry + usedAt make it single-use. TTL = 24h.
+// ---------------------------------------------------------------
+export const applicationTokenTable = pgTable("application_token", {
+    id: uuid("id").primaryKey().defaultRandom(),
+    applicationId: uuid("application_id")
+        .notNull()
+        .references(() => applicationTable.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull(),
+    purpose: varchar("purpose", { length: 16 }).notNull(),
+    expiresAt: timestamp("expires_at", { mode: "string", withTimezone: true })
+        .notNull(),
+    usedAt: timestamp("used_at", { mode: "string", withTimezone: true }),
+    createdAt: timestamp("created_at", { mode: "string", withTimezone: true })
+        .notNull()
+        .defaultNow(),
+}, (table) => [
+    uniqueIndex("application_token_hash_uq").on(table.tokenHash),
+    index("application_token_app_idx").on(table.applicationId),
+    index("application_token_expires_at_idx").on(table.expiresAt),
+]);
 export const organizationUserTable = pgTable("organization_user", {
     role: roleEnum("role").notNull().default("user"),
     organizationId: uuid("organization_id")

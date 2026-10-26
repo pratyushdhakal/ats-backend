@@ -45,3 +45,18 @@ export declare function getApplications(organizationId: string, filter: GetAppli
 }[]>;
 export type ApplicationList = Awaited<ReturnType<typeof getApplications>>;
 export type ApplicationWithRelations = ApplicationList[number];
+export declare function deleteApplication(organizationId: string, applicationId: string): Promise<{
+    id: string;
+    status: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening";
+    createdAt: string;
+    job: {
+        id: string;
+        title: string;
+    };
+    candidate: {
+        id: string;
+        name: string;
+        email: string;
+    };
+} | null>;
+export type DeletedApplication = Awaited<ReturnType<typeof deleteApplication>>;

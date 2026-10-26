@@ -28,3 +28,10 @@ export declare const getApplicationsQuerySchema: z.ZodObject<{
     candidateId: z.ZodOptional<z.ZodUUID>;
 }, z.core.$strip>;
 export type GetApplicationsQuery = z.infer<typeof getApplicationsQuerySchema>;
+export declare const applicationIdParamSchema: z.ZodObject<{
+    organizationId: z.ZodUUID;
+    applicationId: z.ZodUUID;
+}, z.core.$strip>;
+export declare const applicationIdRouteParamSchema: z.ZodObject<{
+    applicationId: z.ZodUUID;
+}, z.core.$strip>;

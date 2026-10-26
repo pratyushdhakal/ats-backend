@@ -112,4 +112,47 @@ export declare const applicationRoute: import("hono/hono-base").HonoBase<OrgEnv,
             };
         };
     };
-}, "/", "/">;
+} & {
+    "/:applicationId": {
+        $delete: {
+            output: {
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
+            };
+            outputFormat: "json";
+            status: 400;
+            input: {
+                param: {
+                    applicationId: string;
+                };
+            };
+        } | {
+            output: {
+                id: string;
+                status: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening";
+                createdAt: string;
+                job: {
+                    id: string;
+                    title: string;
+                };
+                candidate: {
+                    id: string;
+                    name: string;
+                    email: string;
+                };
+            };
+            outputFormat: "json";
+            status: 200;
+            input: {
+                param: {
+                    applicationId: string;
+                };
+            };
+        };
+    };
+}, "/", "/:applicationId">;
