@@ -47,5 +47,6 @@ export declare function getOrgPermissions(membership: {
     canEditJob: boolean;
     canDeleteJob: boolean;
     canCreateApplication: boolean;
+    canShareJob: boolean;
 };
 export type OrgPermissions = ReturnType<typeof getOrgPermissions>;

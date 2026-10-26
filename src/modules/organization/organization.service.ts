@@ -85,6 +85,10 @@ export function getOrgPermissions(membership: {
     canEditJob: isAdmin,
     canDeleteJob: isAdmin,
     canCreateApplication: isAdmin,
+    // Sharing the public apply link is admin/owner-only: it advertises the
+    // org's hiring pipeline externally, a power app moderators shouldn't have.
+    // `|| isOwner` guards the degenerate owner-with-"user"-role membership.
+    canShareJob: isAdmin || isOwner,
   }
 }
 

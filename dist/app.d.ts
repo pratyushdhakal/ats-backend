@@ -30,6 +30,22 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
     "/jobs/:slug": {
         $get: {
             output: {
+                id: string;
+                title: string;
+                description: string | null;
+                location: string | null;
+                workType: string;
+                organizationName: string;
+            };
+            outputFormat: "json";
+            status: 200;
+            input: {
+                param: {
+                    slug: string;
+                };
+            };
+        } | {
+            output: {
                 message: string;
                 errors: {
                     [x: string]: {
@@ -45,27 +61,32 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
                     slug: string;
                 };
             };
-        } | {
-            output: {
-                id: string;
-                title: string;
-                description: string | null;
-                location: string | null;
-                workType: string;
-                organizationName: string;
-            };
-            outputFormat: "json";
-            status: 200;
-            input: {
-                param: {
-                    slug: string;
-                };
-            };
         };
     };
 } & {
     "/jobs/:slug/apply": {
         $post: {
+            output: {
+                status: "confirmed" | "pending";
+                jobTitle: string;
+                organizationName: string;
+            };
+            outputFormat: "json";
+            status: 201;
+            input: {
+                param: {
+                    slug: string;
+                };
+            } & {
+                json: {
+                    name: string;
+                    email: string;
+                    phone?: string | null | undefined;
+                    resume?: string | null | undefined;
+                    notes?: string | null | undefined;
+                };
+            };
+        } | {
             output: {
                 message: string;
                 errors: {
@@ -109,32 +130,24 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
                     notes?: string | null | undefined;
                 };
             };
-        } | {
-            output: {
-                status: "confirmed" | "pending";
-                jobTitle: string;
-                organizationName: string;
-            };
-            outputFormat: "json";
-            status: 201;
-            input: {
-                param: {
-                    slug: string;
-                };
-            } & {
-                json: {
-                    name: string;
-                    email: string;
-                    phone?: string | null | undefined;
-                    resume?: string | null | undefined;
-                    notes?: string | null | undefined;
-                };
-            };
         };
     };
 } & {
     "/applications/confirm": {
         $post: {
+            output: {
+                jobTitle: string;
+                organizationName: string;
+                applicantName: string;
+            };
+            outputFormat: "json";
+            status: 200;
+            input: {
+                json: {
+                    token: string;
+                };
+            };
+        } | {
             output: {
                 message: string;
                 errors: {
@@ -146,19 +159,6 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
             };
             outputFormat: "json";
             status: 400;
-            input: {
-                json: {
-                    token: string;
-                };
-            };
-        } | {
-            output: {
-                jobTitle: string;
-                organizationName: string;
-                applicantName: string;
-            };
-            outputFormat: "json";
-            status: 200;
             input: {
                 json: {
                     token: string;
@@ -190,6 +190,18 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
     "/": {
         $post: {
             output: {
+                id: string;
+                name: string;
+            };
+            outputFormat: "json";
+            status: 201;
+            input: {
+                json: {
+                    organizationName: string;
+                };
+            };
+        } | {
+            output: {
                 message: string;
                 errors: {
                     [x: string]: {
@@ -200,18 +212,6 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
             };
             outputFormat: "json";
             status: 400;
-            input: {
-                json: {
-                    organizationName: string;
-                };
-            };
-        } | {
-            output: {
-                id: string;
-                name: string;
-            };
-            outputFormat: "json";
-            status: 201;
             input: {
                 json: {
                     organizationName: string;
@@ -241,6 +241,7 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
                     canEditJob: boolean;
                     canDeleteJob: boolean;
                     canCreateApplication: boolean;
+                    canShareJob: boolean;
                 };
                 createdAt: string;
                 updatedAt: string;
@@ -305,27 +306,6 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
     "/": {
         $post: {
             output: {
-                message: string;
-                errors: {
-                    [x: string]: {
-                        message: string;
-                        type: string;
-                    };
-                };
-            };
-            outputFormat: "json";
-            status: 400;
-            input: {
-                json: {
-                    jobId: string;
-                    candidateId: string;
-                    status?: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening" | undefined;
-                    notes?: string | null | undefined;
-                    resume?: string | null | undefined;
-                };
-            };
-        } | {
-            output: {
                 id: string;
                 status: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening";
                 createdAt: string;
@@ -341,6 +321,27 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
             };
             outputFormat: "json";
             status: 201;
+            input: {
+                json: {
+                    jobId: string;
+                    candidateId: string;
+                    status?: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening" | undefined;
+                    notes?: string | null | undefined;
+                    resume?: string | null | undefined;
+                };
+            };
+        } | {
+            output: {
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
+            };
+            outputFormat: "json";
+            status: 400;
             input: {
                 json: {
                     jobId: string;
@@ -371,23 +372,6 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
     "/:applicationId": {
         $delete: {
             output: {
-                message: string;
-                errors: {
-                    [x: string]: {
-                        message: string;
-                        type: string;
-                    };
-                };
-            };
-            outputFormat: "json";
-            status: 400;
-            input: {
-                param: {
-                    applicationId: string;
-                };
-            };
-        } | {
-            output: {
                 id: string;
                 status: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening";
                 createdAt: string;
@@ -403,6 +387,23 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
             };
             outputFormat: "json";
             status: 200;
+            input: {
+                param: {
+                    applicationId: string;
+                };
+            };
+        } | {
+            output: {
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
+            };
+            outputFormat: "json";
+            status: 400;
             input: {
                 param: {
                     applicationId: string;
@@ -460,25 +461,6 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
     "/": {
         $post: {
             output: {
-                message: string;
-                errors: {
-                    [x: string]: {
-                        message: string;
-                        type: string;
-                    };
-                };
-            };
-            outputFormat: "json";
-            status: 400;
-            input: {
-                json: {
-                    name: string;
-                    email: string;
-                    phone: string;
-                };
-            };
-        } | {
-            output: {
                 createdAt: string;
                 email: string;
                 hasConfirmedApplication: boolean;
@@ -491,6 +473,25 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
             };
             outputFormat: "json";
             status: 201;
+            input: {
+                json: {
+                    name: string;
+                    email: string;
+                    phone: string;
+                };
+            };
+        } | {
+            output: {
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
+            };
+            outputFormat: "json";
+            status: 400;
             input: {
                 json: {
                     name: string;
@@ -523,28 +524,6 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
     "/:candidateId": {
         $put: {
             output: {
-                message: string;
-                errors: {
-                    [x: string]: {
-                        message: string;
-                        type: string;
-                    };
-                };
-            };
-            outputFormat: "json";
-            status: 400;
-            input: {
-                param: {
-                    candidateId: string;
-                };
-            } & {
-                json: {
-                    name: string;
-                    phone: string;
-                };
-            };
-        } | {
-            output: {
                 id: string;
                 organizationId: string;
                 name: string;
@@ -557,6 +536,28 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
             };
             outputFormat: "json";
             status: 200;
+            input: {
+                param: {
+                    candidateId: string;
+                };
+            } & {
+                json: {
+                    name: string;
+                    phone: string;
+                };
+            };
+        } | {
+            output: {
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
+            };
+            outputFormat: "json";
+            status: 400;
             input: {
                 param: {
                     candidateId: string;
@@ -573,23 +574,6 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
     "/:candidateId": {
         $delete: {
             output: {
-                message: string;
-                errors: {
-                    [x: string]: {
-                        message: string;
-                        type: string;
-                    };
-                };
-            };
-            outputFormat: "json";
-            status: 400;
-            input: {
-                param: {
-                    candidateId: string;
-                };
-            };
-        } | {
-            output: {
                 createdAt: string;
                 email: string;
                 hasConfirmedApplication: boolean;
@@ -602,6 +586,23 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
             };
             outputFormat: "json";
             status: 200;
+            input: {
+                param: {
+                    candidateId: string;
+                };
+            };
+        } | {
+            output: {
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
+            };
+            outputFormat: "json";
+            status: 400;
             input: {
                 param: {
                     candidateId: string;
@@ -795,23 +796,6 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
     "/:jobId": {
         $get: {
             output: {
-                message: string;
-                errors: {
-                    [x: string]: {
-                        message: string;
-                        type: string;
-                    };
-                };
-            };
-            outputFormat: "json";
-            status: 400;
-            input: {
-                param: {
-                    jobId: string;
-                };
-            };
-        } | {
-            output: {
                 applications: {
                     id: string;
                     status: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening";
@@ -846,11 +830,7 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
                     jobId: string;
                 };
             };
-        };
-    };
-} & {
-    "/": {
-        $post: {
+        } | {
             output: {
                 message: string;
                 errors: {
@@ -863,16 +843,15 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
             outputFormat: "json";
             status: 400;
             input: {
-                json: {
-                    title: string;
-                    description: string;
-                    status: "active" | "closed" | "draft";
-                    workType: "hybrid" | "onsite" | "remote";
-                    location?: string | null | undefined;
-                    maxCapacity?: number | null | undefined;
+                param: {
+                    jobId: string;
                 };
             };
-        } | {
+        };
+    };
+} & {
+    "/": {
+        $post: {
             output: {
                 createdAt: string;
                 description: string;
@@ -899,11 +878,7 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
                     maxCapacity?: number | null | undefined;
                 };
             };
-        };
-    };
-} & {
-    "/:jobId": {
-        $put: {
+        } | {
             output: {
                 message: string;
                 errors: {
@@ -916,10 +891,6 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
             outputFormat: "json";
             status: 400;
             input: {
-                param: {
-                    jobId: string;
-                };
-            } & {
                 json: {
                     title: string;
                     description: string;
@@ -929,7 +900,11 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
                     maxCapacity?: number | null | undefined;
                 };
             };
-        } | {
+        };
+    };
+} & {
+    "/:jobId": {
+        $put: {
             output: {
                 id: string;
                 organizationId: string;
@@ -946,6 +921,32 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
             };
             outputFormat: "json";
             status: 200;
+            input: {
+                param: {
+                    jobId: string;
+                };
+            } & {
+                json: {
+                    title: string;
+                    description: string;
+                    status: "active" | "closed" | "draft";
+                    workType: "hybrid" | "onsite" | "remote";
+                    location?: string | null | undefined;
+                    maxCapacity?: number | null | undefined;
+                };
+            };
+        } | {
+            output: {
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
+            };
+            outputFormat: "json";
+            status: 400;
             input: {
                 param: {
                     jobId: string;
@@ -966,23 +967,6 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
     "/:jobId": {
         $delete: {
             output: {
-                message: string;
-                errors: {
-                    [x: string]: {
-                        message: string;
-                        type: string;
-                    };
-                };
-            };
-            outputFormat: "json";
-            status: 400;
-            input: {
-                param: {
-                    jobId: string;
-                };
-            };
-        } | {
-            output: {
                 createdAt: string;
                 description: string;
                 id: string;
@@ -998,6 +982,23 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
             };
             outputFormat: "json";
             status: 200;
+            input: {
+                param: {
+                    jobId: string;
+                };
+            };
+        } | {
+            output: {
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
+            };
+            outputFormat: "json";
+            status: 400;
             input: {
                 param: {
                     jobId: string;

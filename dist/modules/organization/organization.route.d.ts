@@ -23,6 +23,18 @@ export declare const organizationRoute: import("hono/hono-base").HonoBase<OrgEnv
     "/": {
         $post: {
             output: {
+                id: string;
+                name: string;
+            };
+            outputFormat: "json";
+            status: 201;
+            input: {
+                json: {
+                    organizationName: string;
+                };
+            };
+        } | {
+            output: {
                 message: string;
                 errors: {
                     [x: string]: {
@@ -33,18 +45,6 @@ export declare const organizationRoute: import("hono/hono-base").HonoBase<OrgEnv
             };
             outputFormat: "json";
             status: 400;
-            input: {
-                json: {
-                    organizationName: string;
-                };
-            };
-        } | {
-            output: {
-                id: string;
-                name: string;
-            };
-            outputFormat: "json";
-            status: 201;
             input: {
                 json: {
                     organizationName: string;
@@ -74,6 +74,7 @@ export declare const organizationRoute: import("hono/hono-base").HonoBase<OrgEnv
                     canEditJob: boolean;
                     canDeleteJob: boolean;
                     canCreateApplication: boolean;
+                    canShareJob: boolean;
                 };
                 createdAt: string;
                 updatedAt: string;
