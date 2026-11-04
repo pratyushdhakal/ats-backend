@@ -3,6 +3,8 @@ import type { CreateApplicationInput, GetApplicationsQuery } from "./application
 export declare function toApplicationSummary(application: typeof applicationTable.$inferSelect, job: typeof jobTable.$inferSelect, candidate: typeof candidateTable.$inferSelect): {
     id: string;
     status: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening";
+    source: "admin" | "application" | "import";
+    resume: string | null;
     createdAt: string;
     job: {
         id: string;
@@ -17,6 +19,8 @@ export declare function toApplicationSummary(application: typeof applicationTabl
 export declare function createApplication(organizationId: string, input: CreateApplicationInput): Promise<{
     id: string;
     status: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening";
+    source: "admin" | "application" | "import";
+    resume: string | null;
     createdAt: string;
     job: {
         id: string;
@@ -32,6 +36,8 @@ export type CreatedApplication = Awaited<ReturnType<typeof createApplication>>;
 export declare function getApplications(organizationId: string, filter: GetApplicationsQuery): Promise<{
     id: string;
     status: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening";
+    source: "admin" | "application" | "import";
+    resume: string | null;
     createdAt: string;
     job: {
         id: string;
@@ -48,6 +54,8 @@ export type ApplicationWithRelations = ApplicationList[number];
 export declare function deleteApplication(organizationId: string, applicationId: string): Promise<{
     id: string;
     status: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening";
+    source: "admin" | "application" | "import";
+    resume: string | null;
     createdAt: string;
     job: {
         id: string;

@@ -1,5 +1,14 @@
 import type { PublicApplyResult } from "./public.service.js";
-export declare function notifyPublicApplication(outcome: PublicApplyResult, candidate: {
+type ConfirmEmailCandidate = {
     name: string;
     email: string;
-}): Promise<void>;
+};
+export declare function sendConfirmEmail(candidate: ConfirmEmailCandidate, ctx: {
+    jobTitle: string;
+    organizationName: string;
+    rawToken: string;
+}): Promise<boolean>;
+export declare function notifyPublicApplication(outcome: PublicApplyResult, candidate: ConfirmEmailCandidate): Promise<{
+    emailSent: boolean;
+}>;
+export {};

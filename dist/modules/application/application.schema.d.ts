@@ -26,6 +26,11 @@ export declare const getApplicationsQuerySchema: z.ZodObject<{
     }>>;
     jobId: z.ZodOptional<z.ZodUUID>;
     candidateId: z.ZodOptional<z.ZodUUID>;
+    confirmation: z.ZodDefault<z.ZodEnum<{
+        confirmed: "confirmed";
+        declined: "declined";
+        expired: "expired";
+    }>>;
 }, z.core.$strip>;
 export type GetApplicationsQuery = z.infer<typeof getApplicationsQuerySchema>;
 export declare const applicationIdParamSchema: z.ZodObject<{

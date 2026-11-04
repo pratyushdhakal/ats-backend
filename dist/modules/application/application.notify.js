@@ -1,12 +1,35 @@
 import { resend } from "../../lib/email.js";
 import { getApplicantAddedEmailHtml, getApplicantAddedEmailText, } from "../../lib/applicant-added-email.js";
-function buildFrontendHomeUrl() {
-    const frontend = (process.env.FRONTEND_URL ??
+import { db } from "../../db/index.js";
+import { applicationTokenTable } from "../../db/schema.js";
+import { generateToken, hashToken } from "../../lib/token.js";
+// View + decline links live longer than confirm links: the candidate may
+// open the "you've been added" email days later, and both actions must
+// still be available. View tokens are REUSABLE within their TTL (each
+// click re-issues the candidate session); decline stays single-use.
+const VIEW_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const DECLINE_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+function buildFrontendBase() {
+    return (process.env.FRONTEND_URL ??
         process.env.CORS_ORIGIN ??
         "http://localhost:3000").replace(/\/+$/, "");
-    // Generic home link for now. TODO(frontend): point at the real
-    // application page once it exists (org-scoped, e.g. `/:slug/applications`).
-    return `${frontend}/`;
+}
+async function mintApplicationLink(applicationId, purpose, ttlMs) {
+    try {
+        const token = generateToken();
+        await db.insert(applicationTokenTable).values({
+            applicationId,
+            tokenHash: hashToken(token),
+            purpose,
+            expiresAt: new Date(Date.now() + ttlMs).toISOString(),
+        });
+        const path = purpose === "view" ? "view" : "decline";
+        return `${buildFrontendBase()}/apply/${path}/${token}`;
+    }
+    catch (err) {
+        console.error(`[application] ${purpose} token insert failed:`, err);
+        return undefined;
+    }
 }
 // Best-effort notify sent AFTER the transaction commits. Never throws:
 // a failed email must not rollback or gate the already-created 201.
@@ -20,7 +43,8 @@ export async function notifyCandidateApplicationCreated(application, organizatio
             candidateName: application.candidate.name,
             jobTitle: application.job.title,
             organizationName,
-            editUrl: buildFrontendHomeUrl(),
+            viewUrl: await mintApplicationLink(application.id, "view", VIEW_TOKEN_TTL_MS),
+            declineUrl: await mintApplicationLink(application.id, "decline", DECLINE_TOKEN_TTL_MS),
         };
         const from = process.env.MAGIC_LINK_FROM ?? "HireFlow <onboarding@resend.dev>";
         const { error } = await resend.emails.send({

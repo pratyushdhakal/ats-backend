@@ -40,7 +40,11 @@ export async function getCandidates(organizationId, filter) {
         ? notExists(db
             .select()
             .from(applicationTable)
-            .where(and(eq(applicationTable.candidateId, candidateTable.id), eq(applicationTable.jobId, filter.excludeJobId))))
+            .where(and(eq(applicationTable.candidateId, candidateTable.id), eq(applicationTable.jobId, filter.excludeJobId), 
+        // Only confirmed links hide a candidate from the picker:
+        // a pending public apply is invisible to the org, so the
+        // admin must still be able to link the pair.
+        eq(applicationTable.confirmationStatus, "confirmed"))))
         : undefined, qPattern
         ? or(ilike(candidateTable.name, qPattern), ilike(candidateTable.email, qPattern), ilike(candidateTable.phone, qPattern))
         : undefined))

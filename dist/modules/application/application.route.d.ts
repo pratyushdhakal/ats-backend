@@ -5,6 +5,8 @@ export declare const applicationRoute: import("hono/hono-base").HonoBase<OrgEnv,
             output: {
                 id: string;
                 status: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening";
+                source: "admin" | "application" | "import";
+                resume: string | null;
                 createdAt: string;
                 job: {
                     id: string;
@@ -23,6 +25,7 @@ export declare const applicationRoute: import("hono/hono-base").HonoBase<OrgEnv,
                     status?: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening" | undefined;
                     jobId?: string | undefined;
                     candidateId?: string | undefined;
+                    confirmation?: "confirmed" | "declined" | "expired" | undefined;
                 };
             };
         } | {
@@ -42,6 +45,7 @@ export declare const applicationRoute: import("hono/hono-base").HonoBase<OrgEnv,
                     status?: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening" | undefined;
                     jobId?: string | undefined;
                     candidateId?: string | undefined;
+                    confirmation?: "confirmed" | "declined" | "expired" | undefined;
                 };
             };
         };
@@ -73,6 +77,8 @@ export declare const applicationRoute: import("hono/hono-base").HonoBase<OrgEnv,
             output: {
                 id: string;
                 status: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening";
+                source: "admin" | "application" | "import";
+                resume: string | null;
                 createdAt: string;
                 job: {
                     id: string;
@@ -135,6 +141,8 @@ export declare const applicationRoute: import("hono/hono-base").HonoBase<OrgEnv,
             output: {
                 id: string;
                 status: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening";
+                source: "admin" | "application" | "import";
+                resume: string | null;
                 createdAt: string;
                 job: {
                     id: string;

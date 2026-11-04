@@ -25,7 +25,8 @@ import { notifyCandidateApplicationCreated } from "./application.notify.js"
 
 // Mounted at /api/organizations/:organizationId/applications in app.ts.
 //   getApplications    (orgUser)  -> GET    /
-//                                  (?status=, ?jobId=, ?candidateId=)
+//                                  (?status=, ?jobId=, ?candidateId=,
+//                                   ?confirmation=confirmed|declined)
 //   createApplication  (orgAdmin) -> POST   /
 //   deleteApplication  (orgAdmin) -> DELETE /:applicationId
 // POST: 201 -> application + job + candidate. 400 validation,
@@ -53,37 +54,37 @@ export const applicationRoute = new Hono<OrgEnv>()
     }
   )
   .post(
-  "/",
-  ...orgAdmin,
-  sValidator("json", createApplicationSchema, validationHook),
-  async (c) => {
-    const membership = c.get("membership")!
-    const input = c.req.valid("json")
+    "/",
+    ...orgAdmin,
+    sValidator("json", createApplicationSchema, validationHook),
+    async (c) => {
+      const membership = c.get("membership")!
+      const input = c.req.valid("json")
 
-    let application
-    try {
-      application = await createApplication(membership.organization.id, input)
-    } catch (err) {
-      if (err instanceof HTTPException) throw err
-      if (isUniqueViolation(err)) {
-        return c.json({ message: DUPLICATE_LINK_MESSAGE }, 409)
+      try {
+        const application = await createApplication(membership.organization.id, input)
+
+        if (!application) {
+          throw new HTTPException(404, { message: NOT_FOUND_MESSAGE })
+        }
+
+        await notifyCandidateApplicationCreated(
+          application,
+          membership.organization.name
+        )
+        return c.json(application, 201)
+      } catch (err) {
+        if (err instanceof HTTPException) throw err
+        if (isUniqueViolation(err)) {
+          return c.json({ message: DUPLICATE_LINK_MESSAGE }, 409)
+        }
+        if (isForeignKeyViolation(err)) {
+          throw new HTTPException(404, { message: NOT_FOUND_MESSAGE })
+        }
+        throw err
       }
-      if (isForeignKeyViolation(err)) {
-        throw new HTTPException(404, { message: NOT_FOUND_MESSAGE })
-      }
-      throw err
-    }
 
-    if (!application) {
-      throw new HTTPException(404, { message: NOT_FOUND_MESSAGE })
-    }
-
-    await notifyCandidateApplicationCreated(
-      application,
-      membership.organization.name
-    )
-    return c.json(application, 201)
-  })
+    })
   .delete(
     "/:applicationId",
     ...orgAdmin,

@@ -23,6 +23,8 @@ export declare function getJobById(organizationId: string, jobId: string): Promi
     applications: {
         id: string;
         status: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening";
+        source: "admin" | "application" | "import";
+        resume: string | null;
         createdAt: string;
         job: {
             id: string;

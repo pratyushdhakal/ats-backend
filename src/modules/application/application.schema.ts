@@ -35,11 +35,17 @@ export const createApplicationSchema = z.object({
 export type CreateApplicationInput = z.infer<typeof createApplicationSchema>
 
 // List filters (all optional, combinable): ?status=, ?jobId=, ?candidateId=.
-// Mirrors getJobsQuerySchema style.
+// ?confirmation= defaults to "confirmed" (the active pipeline). The UI's
+// three buckets: "confirmed" (Active), "declined" (candidate removed via
+// their emailed link), "expired" (pending public applies whose confirm link
+// died — flipped by the sweeper; the bucket stays empty until it exists).
+// Pending rows are never listed directly — they're not pipeline members
+// until confirmed. Mirrors getJobsQuerySchema style.
 export const getApplicationsQuerySchema = z.object({
   status: z.enum(APPLICATION_STATUSES).optional(),
   jobId: z.uuid().optional(),
   candidateId: z.uuid().optional(),
+  confirmation: z.enum(["confirmed", "declined", "expired"]).default("confirmed"),
 })
 
 export type GetApplicationsQuery = z.infer<typeof getApplicationsQuerySchema>

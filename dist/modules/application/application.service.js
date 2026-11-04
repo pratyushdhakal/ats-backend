@@ -1,7 +1,8 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { db } from "../../db/index.js";
 import { applicationTable, candidateTable, jobTable, } from "../../db/schema.js";
-// Minimal DTO: exactly what hireflow uses today and nothing more.
+// Minimal DTO: what hireflow uses today plus the two fields the upcoming
+// application details view needs (resume, source). Notes stay server-side.
 // List table (applications-table.tsx): job.id + candidate.id (row key),
 // candidate.name/email, job.title, status, createdAt.
 // Link dialogs (link-candidate/job-dialog.tsx): data.candidate.name,
@@ -13,6 +14,8 @@ export function toApplicationSummary(application, job, candidate) {
     return {
         id: application.id,
         status: application.status,
+        source: application.source,
+        resume: application.resume,
         createdAt: application.createdAt,
         job: { id: job.id, title: job.title },
         candidate: {
@@ -50,6 +53,47 @@ export async function createApplication(organizationId, input) {
             .for("update");
         if (!candidate)
             return null;
+        // A pending public application is invisible to the org, but the
+        // (job, candidate) unique still forbids a second row. An explicit admin
+        // link promotes it to confirmed instead of returning a duplicate error.
+        const [existing] = await tx
+            .select()
+            .from(applicationTable)
+            .where(and(eq(applicationTable.jobId, job.id), eq(applicationTable.candidateId, candidate.id)))
+            .limit(1)
+            .for("update");
+        if (existing && existing.confirmationStatus !== "confirmed") {
+            const [promoted] = await tx
+                .update(applicationTable)
+                .set({
+                // The admin dialog owns these fields; undefined keeps whatever the
+                // public submission already stored (its applicant snapshot).
+                status: input.status,
+                notes: input.notes ?? existing.notes,
+                resume: input.resume ?? existing.resume,
+                confirmationStatus: "confirmed",
+                confirmedAt: new Date().toISOString(),
+            })
+                .where(eq(applicationTable.id, existing.id))
+                .returning();
+            // Promotion is the confirmation step here. Profile sync follows the
+            // submission rule: a public application's snapshot is the candidate's
+            // own words (last submission wins), but an admin-sourced application's
+            // snapshot was copied FROM the candidate — syncing it back could
+            // revert newer admin edits, so only the flag moves for those.
+            const [updatedCandidate] = await tx
+                .update(candidateTable)
+                .set({
+                hasConfirmedApplication: true,
+                ...(existing.source === "application" && {
+                    name: existing.applicantName,
+                    phone: existing.applicantPhone,
+                }),
+            })
+                .where(eq(candidateTable.id, candidate.id))
+                .returning();
+            return toApplicationSummary(promoted, job, updatedCandidate ?? candidate);
+        }
         const [application] = await tx
             .insert(applicationTable)
             .values({
@@ -76,6 +120,11 @@ export async function createApplication(organizationId, input) {
 }
 // Org-scoped list. Application has no organizationId of its own, so scope
 // via both parents (job + candidate must share the same org).
+// `confirmation` picks the bucket: "confirmed" (default) is the active
+// pipeline, "declined" shows applications the candidate removed via their
+// emailed link, "expired" shows pending public applies whose confirm link
+// died (flipped by the sweeper). Pending rows are never listed — they're
+// not part of the pipeline until confirmed.
 // Same minimal summary shape as createApplication.
 export async function getApplications(organizationId, filter) {
     const rows = await db
@@ -87,7 +136,7 @@ export async function getApplications(organizationId, filter) {
         .from(applicationTable)
         .innerJoin(jobTable, eq(applicationTable.jobId, jobTable.id))
         .innerJoin(candidateTable, eq(applicationTable.candidateId, candidateTable.id))
-        .where(and(eq(jobTable.organizationId, organizationId), eq(candidateTable.organizationId, organizationId), filter.status ? eq(applicationTable.status, filter.status) : undefined, filter.jobId ? eq(applicationTable.jobId, filter.jobId) : undefined, filter.candidateId
+        .where(and(eq(jobTable.organizationId, organizationId), eq(candidateTable.organizationId, organizationId), eq(applicationTable.confirmationStatus, filter.confirmation), filter.status ? eq(applicationTable.status, filter.status) : undefined, filter.jobId ? eq(applicationTable.jobId, filter.jobId) : undefined, filter.candidateId
         ? eq(applicationTable.candidateId, filter.candidateId)
         : undefined))
         .orderBy(desc(applicationTable.createdAt), desc(applicationTable.id));
@@ -130,10 +179,14 @@ export async function deleteApplication(organizationId, applicationId) {
         // rows) — the delete already happened, treat it as not-found.
         if (!candidateRow)
             return null;
+        // "Verified" means the candidate has at least one CONFIRMED application:
+        // a remaining pending or declined row must not keep the flag lit (same
+        // rule as declineApplication). When the candidate confirms that pending
+        // application later, confirmApplication flips the flag back on.
         const [remaining] = await tx
             .select({ id: applicationTable.id })
             .from(applicationTable)
-            .where(eq(applicationTable.candidateId, candidateRow.id))
+            .where(and(eq(applicationTable.candidateId, candidateRow.id), eq(applicationTable.confirmationStatus, "confirmed")))
             .limit(1);
         if (remaining === undefined && candidateRow.hasConfirmedApplication) {
             await tx

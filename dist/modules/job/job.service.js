@@ -1,11 +1,14 @@
-import { and, count, desc, eq, getTableColumns, ilike, notExists, or, sql } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, ilike, notExists, or, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { db } from "../../db/index.js";
 import { applicationTable, candidateTable, jobTable } from "../../db/schema.js";
 import { escapeLike } from "../../lib/like.js";
 import { slugify } from "../../lib/slugify.js";
 import { toApplicationSummary } from "../application/application.service.js";
-const countWhere = (status) => sql `count(${applicationTable.jobId}) filter (where ${applicationTable.status} = ${status})`.mapWith(Number);
+// Stats mirror the applications list: pending (unverified) public applies
+// are not part of the pipeline yet, so every count ignores them.
+const countWhere = (status) => sql `count(${applicationTable.jobId}) filter (where ${applicationTable.status} = ${status} and ${applicationTable.confirmationStatus} = 'confirmed')`.mapWith(Number);
+const countConfirmed = sql `count(${applicationTable.jobId}) filter (where ${applicationTable.confirmationStatus} = 'confirmed')`.mapWith(Number);
 // Direct port of hireflow `server/services/jobs.ts` (tRPC removed, same
 // org-scoped queries + same stats shape so the jobs table/cards keep working).
 export async function getJobs(organizationId, 
@@ -19,7 +22,7 @@ filter) {
     const rows = await db
         .select({
         ...getTableColumns(jobTable),
-        totalApplications: count(applicationTable.jobId),
+        totalApplications: countConfirmed,
         toReview: countWhere("applied"),
         interviewing: countWhere("interview"),
         hired: countWhere("hired"),
@@ -30,7 +33,10 @@ filter) {
         ? notExists(db
             .select()
             .from(applicationTable)
-            .where(and(eq(applicationTable.jobId, jobTable.id), eq(applicationTable.candidateId, filter.excludeCandidateId))))
+            .where(and(eq(applicationTable.jobId, jobTable.id), eq(applicationTable.candidateId, filter.excludeCandidateId), 
+        // Pending public applies stay hidden from the org, so
+        // they must not hide the job from the link picker.
+        eq(applicationTable.confirmationStatus, "confirmed"))))
         : undefined, qPattern
         ? or(ilike(jobTable.title, qPattern), ilike(jobTable.location, qPattern), ilike(sql `${jobTable.id}::text`, qPattern))
         : undefined))
@@ -56,7 +62,7 @@ export async function getJobById(organizationId, jobId) {
     })
         .from(applicationTable)
         .innerJoin(candidateTable, eq(applicationTable.candidateId, candidateTable.id))
-        .where(and(eq(applicationTable.jobId, job.id), eq(candidateTable.organizationId, organizationId)))
+        .where(and(eq(applicationTable.jobId, job.id), eq(candidateTable.organizationId, organizationId), eq(applicationTable.confirmationStatus, "confirmed")))
         .orderBy(desc(applicationTable.createdAt), desc(applicationTable.id));
     return {
         ...job,

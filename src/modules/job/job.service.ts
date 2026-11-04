@@ -1,4 +1,4 @@
-import { and, count, desc, eq, getTableColumns, ilike, notExists, or, sql } from "drizzle-orm"
+import { and, desc, eq, getTableColumns, ilike, notExists, or, sql } from "drizzle-orm"
 import { randomUUID } from "node:crypto"
 import { db } from "../../db/index.js"
 import { applicationTable, candidateTable, jobTable } from "../../db/schema.js"
@@ -7,12 +7,18 @@ import { slugify } from "../../lib/slugify.js"
 import { toApplicationSummary } from "../application/application.service.js"
 import type { CreateJobInput, GetJobsQuery, UpdateJobInput } from "./job.schema.js"
 
+// Stats mirror the applications list: pending (unverified) public applies
+// are not part of the pipeline yet, so every count ignores them.
 const countWhere = (
   status: (typeof applicationTable.status.enumValues)[number]
 ) =>
-  sql<number>`count(${applicationTable.jobId}) filter (where ${applicationTable.status} = ${status})`.mapWith(
+  sql<number>`count(${applicationTable.jobId}) filter (where ${applicationTable.status} = ${status} and ${applicationTable.confirmationStatus} = 'confirmed')`.mapWith(
     Number
   )
+
+const countConfirmed = sql<number>`count(${applicationTable.jobId}) filter (where ${applicationTable.confirmationStatus} = 'confirmed')`.mapWith(
+  Number
+)
 
 // Direct port of hireflow `server/services/jobs.ts` (tRPC removed, same
 // org-scoped queries + same stats shape so the jobs table/cards keep working).
@@ -30,7 +36,7 @@ export async function getJobs(
   const rows = await db
     .select({
       ...getTableColumns(jobTable),
-      totalApplications: count(applicationTable.jobId),
+      totalApplications: countConfirmed,
       toReview: countWhere("applied"),
       interviewing: countWhere("interview"),
       hired: countWhere("hired"),
@@ -53,7 +59,10 @@ export async function getJobs(
                     eq(
                       applicationTable.candidateId,
                       filter.excludeCandidateId
-                    )
+                    ),
+                    // Pending public applies stay hidden from the org, so
+                    // they must not hide the job from the link picker.
+                    eq(applicationTable.confirmationStatus, "confirmed")
                   )
                 )
             )
@@ -102,7 +111,8 @@ export async function getJobById(organizationId: string, jobId: string) {
     .where(
       and(
         eq(applicationTable.jobId, job.id),
-        eq(candidateTable.organizationId, organizationId)
+        eq(candidateTable.organizationId, organizationId),
+        eq(applicationTable.confirmationStatus, "confirmed")
       )
     )
     .orderBy(desc(applicationTable.createdAt), desc(applicationTable.id))

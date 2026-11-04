@@ -708,7 +708,7 @@ export declare const applicationTable: import("drizzle-orm/pg-core").PgTableWith
             columnType: "PgVarchar";
             data: string;
             driverParam: string;
-            notNull: false;
+            notNull: true;
             hasDefault: false;
             isPrimaryKey: false;
             isAutoincrement: false;

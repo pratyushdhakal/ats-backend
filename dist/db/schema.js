@@ -101,7 +101,7 @@ export const applicationTable = pgTable("application", {
         .references(() => candidateTable.id, { onDelete: "cascade" }),
     applicantName: varchar("applicant_name", { length: 255 }).notNull(),
     applicantEmail: varchar("applicant_email", { length: 255 }).notNull(),
-    applicantPhone: varchar("applicant_phone", { length: 32 }),
+    applicantPhone: varchar("applicant_phone", { length: 32 }).notNull(),
     resume: text("resume"),
     notes: text("notes"),
     status: stageEnum("status").notNull().default("applied"),
@@ -155,10 +155,12 @@ export const candidateSessionTable = pgTable("candidate_session", {
     index("candidate_session_expires_at_idx").on(table.expiresAt),
 ]);
 // ---------------------------------------------------------------
-// APPLICATION_TOKEN — the one-time confirm/edit link.
-// purpose: 'confirm' | 'edit' (zod-validated in the service, not a
-// pg enum, so extending is cheap). usedAt null until clicked; hash
-// lookup + expiry + usedAt make it single-use. TTL = 24h.
+// APPLICATION_TOKEN — one-time emailed-link tokens.
+// purpose: 'confirm' | 'view' | 'decline' (zod-validated in the services,
+// not a pg enum, so extending is cheap). usedAt null until clicked;
+// hash lookup + expiry + usedAt make confirm/decline single-use. 'view'
+// is reusable within its TTL (no usedAt claim) so the candidate can
+// return. TTL: confirm 24h, view/decline 7d (set by the minting sites).
 // ---------------------------------------------------------------
 export const applicationTokenTable = pgTable("application_token", {
     id: uuid("id").primaryKey().defaultRandom(),

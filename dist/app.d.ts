@@ -27,146 +27,6 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
         };
     };
 }, "/api/me"> | import("hono/types").MergeSchemaPath<{
-    "/jobs/:slug": {
-        $get: {
-            output: {
-                id: string;
-                title: string;
-                description: string | null;
-                location: string | null;
-                workType: string;
-                organizationName: string;
-            };
-            outputFormat: "json";
-            status: 200;
-            input: {
-                param: {
-                    slug: string;
-                };
-            };
-        } | {
-            output: {
-                message: string;
-                errors: {
-                    [x: string]: {
-                        message: string;
-                        type: string;
-                    };
-                };
-            };
-            outputFormat: "json";
-            status: 400;
-            input: {
-                param: {
-                    slug: string;
-                };
-            };
-        };
-    };
-} & {
-    "/jobs/:slug/apply": {
-        $post: {
-            output: {
-                status: "confirmed" | "pending";
-                jobTitle: string;
-                organizationName: string;
-            };
-            outputFormat: "json";
-            status: 201;
-            input: {
-                param: {
-                    slug: string;
-                };
-            } & {
-                json: {
-                    name: string;
-                    email: string;
-                    phone?: string | null | undefined;
-                    resume?: string | null | undefined;
-                    notes?: string | null | undefined;
-                };
-            };
-        } | {
-            output: {
-                message: string;
-                errors: {
-                    [x: string]: {
-                        message: string;
-                        type: string;
-                    };
-                };
-            };
-            outputFormat: "json";
-            status: 400;
-            input: {
-                param: {
-                    slug: string;
-                };
-            } & {
-                json: {
-                    name: string;
-                    email: string;
-                    phone?: string | null | undefined;
-                    resume?: string | null | undefined;
-                    notes?: string | null | undefined;
-                };
-            };
-        } | {
-            output: {
-                message: string;
-            };
-            outputFormat: "json";
-            status: 409;
-            input: {
-                param: {
-                    slug: string;
-                };
-            } & {
-                json: {
-                    name: string;
-                    email: string;
-                    phone?: string | null | undefined;
-                    resume?: string | null | undefined;
-                    notes?: string | null | undefined;
-                };
-            };
-        };
-    };
-} & {
-    "/applications/confirm": {
-        $post: {
-            output: {
-                jobTitle: string;
-                organizationName: string;
-                applicantName: string;
-            };
-            outputFormat: "json";
-            status: 200;
-            input: {
-                json: {
-                    token: string;
-                };
-            };
-        } | {
-            output: {
-                message: string;
-                errors: {
-                    [x: string]: {
-                        message: string;
-                        type: string;
-                    };
-                };
-            };
-            outputFormat: "json";
-            status: 400;
-            input: {
-                json: {
-                    token: string;
-                };
-            };
-        };
-    };
-}, "/api/public"> | import("hono/types").MergeSchemaPath<{
     "/": {
         $get: {
             output: {
@@ -190,18 +50,6 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
     "/": {
         $post: {
             output: {
-                id: string;
-                name: string;
-            };
-            outputFormat: "json";
-            status: 201;
-            input: {
-                json: {
-                    organizationName: string;
-                };
-            };
-        } | {
-            output: {
                 message: string;
                 errors: {
                     [x: string]: {
@@ -212,6 +60,18 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
             };
             outputFormat: "json";
             status: 400;
+            input: {
+                json: {
+                    organizationName: string;
+                };
+            };
+        } | {
+            output: {
+                id: string;
+                name: string;
+            };
+            outputFormat: "json";
+            status: 201;
             input: {
                 json: {
                     organizationName: string;
@@ -261,6 +121,8 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
             output: {
                 id: string;
                 status: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening";
+                source: "admin" | "application" | "import";
+                resume: string | null;
                 createdAt: string;
                 job: {
                     id: string;
@@ -279,6 +141,7 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
                     status?: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening" | undefined;
                     jobId?: string | undefined;
                     candidateId?: string | undefined;
+                    confirmation?: "confirmed" | "declined" | "expired" | undefined;
                 };
             };
         } | {
@@ -298,6 +161,7 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
                     status?: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening" | undefined;
                     jobId?: string | undefined;
                     candidateId?: string | undefined;
+                    confirmation?: "confirmed" | "declined" | "expired" | undefined;
                 };
             };
         };
@@ -306,8 +170,31 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
     "/": {
         $post: {
             output: {
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
+            };
+            outputFormat: "json";
+            status: 400;
+            input: {
+                json: {
+                    jobId: string;
+                    candidateId: string;
+                    status?: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening" | undefined;
+                    notes?: string | null | undefined;
+                    resume?: string | null | undefined;
+                };
+            };
+        } | {
+            output: {
                 id: string;
                 status: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening";
+                source: "admin" | "application" | "import";
+                resume: string | null;
                 createdAt: string;
                 job: {
                     id: string;
@@ -321,27 +208,6 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
             };
             outputFormat: "json";
             status: 201;
-            input: {
-                json: {
-                    jobId: string;
-                    candidateId: string;
-                    status?: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening" | undefined;
-                    notes?: string | null | undefined;
-                    resume?: string | null | undefined;
-                };
-            };
-        } | {
-            output: {
-                message: string;
-                errors: {
-                    [x: string]: {
-                        message: string;
-                        type: string;
-                    };
-                };
-            };
-            outputFormat: "json";
-            status: 400;
             input: {
                 json: {
                     jobId: string;
@@ -372,8 +238,27 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
     "/:applicationId": {
         $delete: {
             output: {
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
+            };
+            outputFormat: "json";
+            status: 400;
+            input: {
+                param: {
+                    applicationId: string;
+                };
+            };
+        } | {
+            output: {
                 id: string;
                 status: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening";
+                source: "admin" | "application" | "import";
+                resume: string | null;
                 createdAt: string;
                 job: {
                     id: string;
@@ -387,23 +272,6 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
             };
             outputFormat: "json";
             status: 200;
-            input: {
-                param: {
-                    applicationId: string;
-                };
-            };
-        } | {
-            output: {
-                message: string;
-                errors: {
-                    [x: string]: {
-                        message: string;
-                        type: string;
-                    };
-                };
-            };
-            outputFormat: "json";
-            status: 400;
             input: {
                 param: {
                     applicationId: string;
@@ -461,6 +329,25 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
     "/": {
         $post: {
             output: {
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
+            };
+            outputFormat: "json";
+            status: 400;
+            input: {
+                json: {
+                    name: string;
+                    email: string;
+                    phone: string;
+                };
+            };
+        } | {
+            output: {
                 createdAt: string;
                 email: string;
                 hasConfirmedApplication: boolean;
@@ -473,25 +360,6 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
             };
             outputFormat: "json";
             status: 201;
-            input: {
-                json: {
-                    name: string;
-                    email: string;
-                    phone: string;
-                };
-            };
-        } | {
-            output: {
-                message: string;
-                errors: {
-                    [x: string]: {
-                        message: string;
-                        type: string;
-                    };
-                };
-            };
-            outputFormat: "json";
-            status: 400;
             input: {
                 json: {
                     name: string;
@@ -524,18 +392,16 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
     "/:candidateId": {
         $put: {
             output: {
-                id: string;
-                organizationId: string;
-                name: string;
-                email: string;
-                phone: string;
-                source: "admin" | "application" | "import";
-                hasConfirmedApplication: boolean;
-                createdAt: string;
-                updatedAt: string;
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
             };
             outputFormat: "json";
-            status: 200;
+            status: 400;
             input: {
                 param: {
                     candidateId: string;
@@ -548,16 +414,18 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
             };
         } | {
             output: {
-                message: string;
-                errors: {
-                    [x: string]: {
-                        message: string;
-                        type: string;
-                    };
-                };
+                id: string;
+                organizationId: string;
+                name: string;
+                email: string;
+                phone: string;
+                source: "admin" | "application" | "import";
+                hasConfirmedApplication: boolean;
+                createdAt: string;
+                updatedAt: string;
             };
             outputFormat: "json";
-            status: 400;
+            status: 200;
             input: {
                 param: {
                     candidateId: string;
@@ -574,6 +442,23 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
     "/:candidateId": {
         $delete: {
             output: {
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
+            };
+            outputFormat: "json";
+            status: 400;
+            input: {
+                param: {
+                    candidateId: string;
+                };
+            };
+        } | {
+            output: {
                 createdAt: string;
                 email: string;
                 hasConfirmedApplication: boolean;
@@ -586,23 +471,6 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
             };
             outputFormat: "json";
             status: 200;
-            input: {
-                param: {
-                    candidateId: string;
-                };
-            };
-        } | {
-            output: {
-                message: string;
-                errors: {
-                    [x: string]: {
-                        message: string;
-                        type: string;
-                    };
-                };
-            };
-            outputFormat: "json";
-            status: 400;
             input: {
                 param: {
                     candidateId: string;
@@ -796,9 +664,28 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
     "/:jobId": {
         $get: {
             output: {
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
+            };
+            outputFormat: "json";
+            status: 400;
+            input: {
+                param: {
+                    jobId: string;
+                };
+            };
+        } | {
+            output: {
                 applications: {
                     id: string;
                     status: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening";
+                    source: "admin" | "application" | "import";
+                    resume: string | null;
                     createdAt: string;
                     job: {
                         id: string;
@@ -830,7 +717,11 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
                     jobId: string;
                 };
             };
-        } | {
+        };
+    };
+} & {
+    "/": {
+        $post: {
             output: {
                 message: string;
                 errors: {
@@ -843,15 +734,16 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
             outputFormat: "json";
             status: 400;
             input: {
-                param: {
-                    jobId: string;
+                json: {
+                    title: string;
+                    description: string;
+                    status: "active" | "closed" | "draft";
+                    workType: "hybrid" | "onsite" | "remote";
+                    location?: string | null | undefined;
+                    maxCapacity?: number | null | undefined;
                 };
             };
-        };
-    };
-} & {
-    "/": {
-        $post: {
+        } | {
             output: {
                 createdAt: string;
                 description: string;
@@ -878,7 +770,11 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
                     maxCapacity?: number | null | undefined;
                 };
             };
-        } | {
+        };
+    };
+} & {
+    "/:jobId": {
+        $put: {
             output: {
                 message: string;
                 errors: {
@@ -890,37 +786,6 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
             };
             outputFormat: "json";
             status: 400;
-            input: {
-                json: {
-                    title: string;
-                    description: string;
-                    status: "active" | "closed" | "draft";
-                    workType: "hybrid" | "onsite" | "remote";
-                    location?: string | null | undefined;
-                    maxCapacity?: number | null | undefined;
-                };
-            };
-        };
-    };
-} & {
-    "/:jobId": {
-        $put: {
-            output: {
-                id: string;
-                organizationId: string;
-                title: string;
-                description: string;
-                status: "active" | "closed" | "draft";
-                workType: "hybrid" | "onsite" | "remote";
-                location: string | null;
-                maxCapacity: number | null;
-                publicSlug: string | null;
-                isPublic: boolean;
-                createdAt: string;
-                updatedAt: string;
-            };
-            outputFormat: "json";
-            status: 200;
             input: {
                 param: {
                     jobId: string;
@@ -937,16 +802,21 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
             };
         } | {
             output: {
-                message: string;
-                errors: {
-                    [x: string]: {
-                        message: string;
-                        type: string;
-                    };
-                };
+                id: string;
+                organizationId: string;
+                title: string;
+                description: string;
+                status: "active" | "closed" | "draft";
+                workType: "hybrid" | "onsite" | "remote";
+                location: string | null;
+                maxCapacity: number | null;
+                publicSlug: string | null;
+                isPublic: boolean;
+                createdAt: string;
+                updatedAt: string;
             };
             outputFormat: "json";
-            status: 400;
+            status: 200;
             input: {
                 param: {
                     jobId: string;
@@ -967,6 +837,23 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
     "/:jobId": {
         $delete: {
             output: {
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
+            };
+            outputFormat: "json";
+            status: 400;
+            input: {
+                param: {
+                    jobId: string;
+                };
+            };
+        } | {
+            output: {
                 createdAt: string;
                 description: string;
                 id: string;
@@ -987,7 +874,11 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
                     jobId: string;
                 };
             };
-        } | {
+        };
+    };
+}, "/api/organizations/:organizationId/jobs"> | import("hono/types").MergeSchemaPath<{
+    "/jobs/:slug": {
+        $get: {
             output: {
                 message: string;
                 errors: {
@@ -1001,12 +892,431 @@ export declare const app: import("hono/hono-base").HonoBase<AuthEnv, (import("ho
             status: 400;
             input: {
                 param: {
-                    jobId: string;
+                    slug: string;
+                };
+            };
+        } | {
+            output: {
+                id: string;
+                title: string;
+                description: string | null;
+                location: string | null;
+                workType: string;
+                organizationName: string;
+            };
+            outputFormat: "json";
+            status: 200;
+            input: {
+                param: {
+                    slug: string;
                 };
             };
         };
     };
-}, "/api/organizations/:organizationId/jobs">) & {
+} & {
+    "/jobs/:slug/apply": {
+        $post: {
+            output: {
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
+            };
+            outputFormat: "json";
+            status: 400;
+            input: {
+                param: {
+                    slug: string;
+                };
+            } & {
+                json: {
+                    name: string;
+                    email: string;
+                    phone: string;
+                    resume?: string | null | undefined;
+                    notes?: string | null | undefined;
+                };
+            };
+        } | {
+            output: {
+                message: string;
+            };
+            outputFormat: "json";
+            status: 409;
+            input: {
+                param: {
+                    slug: string;
+                };
+            } & {
+                json: {
+                    name: string;
+                    email: string;
+                    phone: string;
+                    resume?: string | null | undefined;
+                    notes?: string | null | undefined;
+                };
+            };
+        } | {
+            output: {
+                outcome: "pending_refreshed" | "restarted";
+                status: "pending";
+                jobTitle: string;
+                organizationName: string;
+                snapshotChanged: boolean;
+                emailSent?: boolean | undefined;
+                resendCooldownSeconds?: number | undefined;
+            };
+            outputFormat: "json";
+            status: 200;
+            input: {
+                param: {
+                    slug: string;
+                };
+            } & {
+                json: {
+                    name: string;
+                    email: string;
+                    phone: string;
+                    resume?: string | null | undefined;
+                    notes?: string | null | undefined;
+                };
+            };
+        } | {
+            output: {
+                outcome: "created";
+                status: "confirmed" | "pending";
+                jobTitle: string;
+                organizationName: string;
+                emailSent?: boolean | undefined;
+                resendCooldownSeconds?: number | undefined;
+            };
+            outputFormat: "json";
+            status: 201;
+            input: {
+                param: {
+                    slug: string;
+                };
+            } & {
+                json: {
+                    name: string;
+                    email: string;
+                    phone: string;
+                    resume?: string | null | undefined;
+                    notes?: string | null | undefined;
+                };
+            };
+        } | {
+            output: {
+                outcome: "already_confirmed";
+                status: "confirmed";
+                jobTitle: string;
+                organizationName: string;
+            };
+            outputFormat: "json";
+            status: 200;
+            input: {
+                param: {
+                    slug: string;
+                };
+            } & {
+                json: {
+                    name: string;
+                    email: string;
+                    phone: string;
+                    resume?: string | null | undefined;
+                    notes?: string | null | undefined;
+                };
+            };
+        };
+    };
+} & {
+    "/jobs/:slug/apply/resend": {
+        $post: {
+            output: {
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
+            };
+            outputFormat: "json";
+            status: 400;
+            input: {
+                param: {
+                    slug: string;
+                };
+            } & {
+                json: {
+                    email: string;
+                };
+            };
+        } | {
+            output: {
+                outcome: string;
+                status: string;
+                jobTitle: string;
+                organizationName: string;
+            };
+            outputFormat: "json";
+            status: 200;
+            input: {
+                param: {
+                    slug: string;
+                };
+            } & {
+                json: {
+                    email: string;
+                };
+            };
+        } | {
+            output: {
+                outcome: "declined";
+                status: "declined";
+                jobTitle: string;
+                organizationName: string;
+                message: string;
+            };
+            outputFormat: "json";
+            status: 409;
+            input: {
+                param: {
+                    slug: string;
+                };
+            } & {
+                json: {
+                    email: string;
+                };
+            };
+        };
+    };
+} & {
+    "/jobs/:slug/apply/status": {
+        $post: {
+            output: {
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
+            };
+            outputFormat: "json";
+            status: 400;
+            input: {
+                param: {
+                    slug: string;
+                };
+            } & {
+                json: {
+                    email: string;
+                };
+            };
+        } | {
+            output: {
+                outcome: "pending";
+                status: "pending";
+                jobTitle: string;
+                organizationName: string;
+                emailSent: boolean;
+                resendCooldownSeconds?: number;
+            } | {
+                outcome: "already_confirmed";
+                status: "confirmed";
+                jobTitle: string;
+                organizationName: string;
+            } | {
+                outcome: "declined";
+                status: "declined";
+                jobTitle: string;
+                organizationName: string;
+            } | {
+                outcome: "noop";
+                status: "pending";
+                jobTitle: string;
+                organizationName: string;
+            };
+            outputFormat: "json";
+            status: 200;
+            input: {
+                param: {
+                    slug: string;
+                };
+            } & {
+                json: {
+                    email: string;
+                };
+            };
+        };
+    };
+} & {
+    "/applications/confirm": {
+        $post: {
+            output: {
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
+            };
+            outputFormat: "json";
+            status: 400;
+            input: {
+                json: {
+                    token: string;
+                };
+            };
+        } | {
+            output: {
+                jobTitle: string;
+                organizationName: string;
+                applicantName: string;
+            };
+            outputFormat: "json";
+            status: 200;
+            input: {
+                json: {
+                    token: string;
+                };
+            };
+        };
+    };
+} & {
+    "/applications/decline": {
+        $post: {
+            output: {
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
+            };
+            outputFormat: "json";
+            status: 400;
+            input: {
+                json: {
+                    token: string;
+                };
+            };
+        } | {
+            output: {
+                jobTitle: string;
+                organizationName: string;
+                applicantName: string;
+            };
+            outputFormat: "json";
+            status: 200;
+            input: {
+                json: {
+                    token: string;
+                };
+            };
+        };
+    };
+} & {
+    "/applications/view": {
+        $post: {
+            output: {
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
+            };
+            outputFormat: "json";
+            status: 400;
+            input: {
+                json: {
+                    token: string;
+                };
+            };
+        } | {
+            output: {
+                application: {
+                    id: string;
+                    status: (["applied", "screening", "interview", "offer", "hired", "rejected"])[number];
+                    name: string;
+                    phone: string;
+                    resume: string | null;
+                    notes: string | null;
+                    jobTitle: string;
+                    organizationName: string;
+                };
+            };
+            outputFormat: "json";
+            status: 200;
+            input: {
+                json: {
+                    token: string;
+                };
+            };
+        };
+    };
+} & {
+    "/applications/mine/:applicationId": {
+        $patch: {
+            output: {
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
+            };
+            outputFormat: "json";
+            status: 400;
+            input: {
+                param: {
+                    applicationId: string;
+                };
+            } & {
+                json: {
+                    name?: string | undefined;
+                    phone?: string | undefined;
+                    resume?: string | null | undefined;
+                    notes?: string | null | undefined;
+                };
+            };
+        } | {
+            output: {
+                application: {
+                    id: string;
+                    status: (["applied", "screening", "interview", "offer", "hired", "rejected"])[number];
+                    name: string;
+                    phone: string;
+                    resume: string | null;
+                    notes: string | null;
+                };
+            };
+            outputFormat: "json";
+            status: 200;
+            input: {
+                param: {
+                    applicationId: string;
+                };
+            } & {
+                json: {
+                    name?: string | undefined;
+                    phone?: string | undefined;
+                    resume?: string | null | undefined;
+                    notes?: string | null | undefined;
+                };
+            };
+        };
+    };
+}, "/api/public">) & {
     "/health": {
         $get: {
             output: {

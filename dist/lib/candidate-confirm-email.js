@@ -23,8 +23,7 @@ export function getCandidateConfirmEmailHtml(params) {
 <a href="${confirmUrl}" style="display: inline-block; padding: 12px 20px; font-size: 16px; line-height: 24px; color: #ffffff; text-decoration: none;">Confirm your application</a>
 </td>
 </tr>
-</table>
-<p style="font-size: 14px; line-height: 20px; color: #6b7280; margin: 16px 0 0;">If the button doesn't work, open this link:<br><a href="${confirmUrl}">${confirmUrl}</a></p>`
+</table>`
         : "";
     return `<!DOCTYPE html>
 <html>
@@ -44,7 +43,6 @@ export function getCandidateConfirmEmailHtml(params) {
 <p style="font-size: 24px; line-height: 32px; color: #1f2937; margin: 0 0 16px;">${heading}</p>
 <p style="font-size: 16px; line-height: 24px; color: #1f2937; margin: 0 0 16px;">${body}</p>
 ${button}
-<p style="font-size: 14px; line-height: 20px; color: #6b7280; margin: 16px 0 0;">Applied by mistake or have questions? Reply to this email and mention ${organizationName}.</p>
 </td>
 </tr>
 </table>
@@ -57,7 +55,7 @@ ${button}
 export function getCandidateConfirmEmailText(params) {
     const { candidateName, jobTitle, organizationName, confirmUrl } = params;
     if (confirmUrl) {
-        return `Confirm your application for ${jobTitle}\n\nYou applied for ${jobTitle} at ${organizationName}. Confirm your email address below within 24 hours so the team can start reviewing your application:\n${confirmUrl}\n\nApplied by mistake or have questions? Reply to this email and mention ${organizationName}.`;
+        return `Confirm your application for ${jobTitle}\n\nYou applied for ${jobTitle} at ${organizationName}. Confirm your email address below within 24 hours so the team can start reviewing your application:\n${confirmUrl}`;
     }
-    return `We received your application for ${jobTitle}\n\nHi ${candidateName}, your application for ${jobTitle} at ${organizationName} is in and already confirmed — since we recognized you, no email check was needed.\n\nApplied by mistake or have questions? Reply to this email and mention ${organizationName}.`;
+    return `We received your application for ${jobTitle}\n\nHi ${candidateName}, your application for ${jobTitle} at ${organizationName} is in and already confirmed — since we recognized you, no email check was needed.`;
 }
