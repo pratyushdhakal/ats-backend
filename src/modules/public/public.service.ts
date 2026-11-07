@@ -1036,15 +1036,18 @@ export type ViewedApplication = {
 // token/candidate row that vanished mid-flight (deleting an application
 // cascades its tokens). NOT single-use: the emailed token stays valid
 // for its whole TTL so the candidate can return after clearing cookies
-// (an admin cannot re-send — re-linking the same pair is a 409). Each
-// exchange REFRESHES the candidate's one live session instead of
-// stacking a new row: the browser's own session just slides (expiry
-// re-anchored at now + 90d), a cookie-less visit re-signs the newest
-// live row in place, and only a candidate with nothing live mints a
-// fresh row. The page then reads/edits the ONE application the session
-// owns via GET/PATCH /applications/:applicationId. Deliberately no
-// `usedAt` claim and no confirmation semantics: the application is
-// already `confirmed` from birth.
+// (an admin cannot re-send — re-linking the same pair is a 409). Rows
+// track DEVICES, never visits: a browser whose cookie is still valid
+// slides its own row in place (expiry re-anchored at now + 90d, same
+// raw token) so it can reload the link all day without growing the
+// table, while a cookieless browser (another device, cleared cookies,
+// a cookie-void preview) mints its OWN fresh row and keeps its OWN
+// cookie — N devices hold N simultaneously-valid sessions and none
+// ever kicks another. The page then reads/edits the ONE application
+// the session's candidate owns via GET/PATCH
+// /applications/:applicationId. Deliberately no `usedAt` claim and no
+// confirmation semantics: the application is already `confirmed` from
+// birth.
 // ---------------------------------------------------------------
 export type CreateCandidateSessionResult =
   | { state: "ok"; sessionToken: string; applicationId: string }
@@ -1057,9 +1060,9 @@ export async function createCandidateSession(
   // (same cookie identity) instead of anything being re-signed.
   sessionCookieToken?: string
 ): Promise<CreateCandidateSessionResult> {
-  // Fresh raw credential for the re-sign/mint paths below; minted before
-  // the lookup so ok-result assembly stays trivial (dropped, never
-  // stored, when the token turns out invalid).
+  // Fresh raw credential for the mint path below; minted before the
+  // lookup so ok-result assembly stays trivial (dropped, never stored,
+  // when the token turns out invalid).
   const sessionToken = generateToken()
 
   return db.transaction(async (tx) => {
@@ -1137,37 +1140,15 @@ export async function createCandidateSession(
         }
       }
 
-      // (b) Cookieless visit: re-sign the newest live row this candidate
-      // owns — this exchange's raw token becomes that row's credential,
-      // so the visit relogs ONE session instead of stacking a duplicate
-      // row every time the link is reopened. Other live rows (other
-      // devices) keep their own credentials. Newest-first matches the
-      // row the candidate's previous visit most recently produced, so
-      // the browser's own cookie is the one normally re-signed.
-      const [live] = await tx
-        .select({ id: candidateSessionTable.id })
-        .from(candidateSessionTable)
-        .where(
-          and(
-            eq(candidateSessionTable.candidateId, candidateId),
-            gt(candidateSessionTable.expiresAt, now)
-          )
-        )
-        .orderBy(desc(candidateSessionTable.createdAt))
-        .limit(1)
-      if (live) {
-        await tx
-          .update(candidateSessionTable)
-          .set({
-            tokenHash: hashToken(sessionToken),
-            lastUsedAt: now,
-            expiresAt: freshExpiresAt,
-          })
-          .where(eq(candidateSessionTable.id, live.id))
-        return sessionToken
-      }
-
-      // (c) Nothing live (every session expired) — mint a fresh row.
+      // (b) No live session matches what the browser presented — another
+      // device, or cookies cleared. Mint a fresh row for THIS browser and
+      // hand it its own raw token: the standard "sign in on a new device"
+      // of every session store. Rows belong to devices, not to the
+      // candidate as a whole, so devices hold INDEPENDENT cookies that
+      // stay valid at the same time — a newer device can never kick an
+      // older one by overwriting its credential (a raw token can only be
+      // delivered to the browser that will carry it). The table still
+      // can't grow per visit: the same browser always lands on (a).
       await tx.insert(candidateSessionTable).values({
         candidateId,
         tokenHash: hashToken(sessionToken),
