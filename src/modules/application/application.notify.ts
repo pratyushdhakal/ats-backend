@@ -37,8 +37,8 @@ async function mintApplicationLink(
       purpose,
       expiresAt: new Date(Date.now() + ttlMs).toISOString(),
     })
-    const path = purpose === "view" ? "view" : "decline"
-    return `${buildFrontendBase()}/apply/${path}/${token}`
+    const path = purpose === "view" ? "application" : "apply/decline"
+    return `${buildFrontendBase()}/${path}/${token}`
   } catch (err) {
     console.error(`[application] ${purpose} token insert failed:`, err)
     return undefined

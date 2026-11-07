@@ -1,0 +1,2 @@
+CREATE TYPE "public"."application_token_purpose" AS ENUM('confirm', 'view', 'decline');--> statement-breakpoint
+ALTER TABLE "application_token" ALTER COLUMN "purpose" SET DATA TYPE "public"."application_token_purpose" USING "purpose"::"public"."application_token_purpose";

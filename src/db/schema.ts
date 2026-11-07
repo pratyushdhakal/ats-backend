@@ -41,6 +41,11 @@ export const confirmationStatusEnum = pgEnum("confirmation_status", [
   "expired",
 ])
 
+export const applicationTokenPurposeEnum = pgEnum(
+  "application_token_purpose",
+  ["confirm", "view", "decline"]
+)
+
 export const organizationTable = pgTable("organization", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: varchar("name", { length: 150 }).notNull(),
@@ -209,11 +214,11 @@ export const candidateSessionTable = pgTable(
 
 // ---------------------------------------------------------------
 // APPLICATION_TOKEN — one-time emailed-link tokens.
-// purpose: 'confirm' | 'view' | 'decline' (zod-validated in the services,
-// not a pg enum, so extending is cheap). usedAt null until clicked;
-// hash lookup + expiry + usedAt make confirm/decline single-use. 'view'
-// is reusable within its TTL (no usedAt claim) so the candidate can
-// return. TTL: confirm 24h, view/decline 7d (set by the minting sites).
+// purpose: 'confirm' | 'view' | 'decline' (pg enum; extending it needs
+// a migration). usedAt null until clicked; hash lookup + expiry + usedAt
+// make confirm/decline single-use. 'view' is reusable within its TTL (no
+// usedAt claim) so the candidate can return. TTL: confirm 24h,
+// view/decline 7d (set by the minting sites).
 // ---------------------------------------------------------------
 export const applicationTokenTable = pgTable(
   "application_token",
@@ -223,7 +228,7 @@ export const applicationTokenTable = pgTable(
       .notNull()
       .references(() => applicationTable.id, { onDelete: "cascade" }),
     tokenHash: text("token_hash").notNull(),
-    purpose: varchar("purpose", { length: 16 }).notNull(),
+    purpose: applicationTokenPurposeEnum("purpose").notNull(),
     expiresAt: timestamp("expires_at", { mode: "string", withTimezone: true })
       .notNull(),
     usedAt: timestamp("used_at", { mode: "string", withTimezone: true }),

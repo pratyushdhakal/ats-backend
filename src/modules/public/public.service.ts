@@ -1011,19 +1011,13 @@ export async function confirmApplication(
   })
 }
 
-// ---------------------------------------------------------------
-// POST /applications/view — the "View / edit application" link from the
-// admin-link email. NOT single-use: the emailed token stays valid for its
-// whole TTL so the candidate can return after clearing cookies (an admin
-// cannot re-send — re-linking the same pair is a 409). Each click within
-// the TTL issues/slides a fresh 90-day candidate session, then the page
-// reads/edits the ONE application the token belongs to via the session.
-// Deliberately no `usedAt` claim and no confirmation semantics: the
-// application is already `confirmed` from birth.
-// ---------------------------------------------------------------
+// The canonical public representation of one application. Returned by the
+// session-authenticated GET and partially by the PATCH below.
 export type ViewedApplication = {
   id: string
   status: (typeof applicationTable.status.enumValues)[number]
+  // When the application was created (candidate-visible "applied on").
+  appliedAt: string
   name: string
   phone: string
   resume: string | null
@@ -1032,84 +1026,168 @@ export type ViewedApplication = {
   organizationName: string
 }
 
-export type ViewApplicationResult =
-  | { state: "ok"; sessionToken: string; application: ViewedApplication }
+// ---------------------------------------------------------------
+// POST /candidate-sessions — exchange the "View / edit application"
+// token from the admin-link email for a candidate session. One call on
+// purpose (OAuth token-endpoint pattern): the emailed token is the
+// credential, so verifying it is not a preceding step — it is the access
+// check that gates the only write here. Resolve + insert share one
+// transaction so a session is never minted against a token/candidate
+// row that vanished mid-flight (deleting an application cascades its
+// tokens). NOT single-use: the emailed token stays valid for its whole
+// TTL so the candidate can return after clearing cookies (an admin
+// cannot re-send — re-linking the same pair is a 409). Each exchange
+// within the TTL issues/slides a fresh 90-day candidate session; the
+// page then reads/edits the ONE application the session owns via
+// GET/PATCH /applications/:applicationId. Deliberately no `usedAt`
+// claim and no confirmation semantics: the application is already
+// `confirmed` from birth.
+// ---------------------------------------------------------------
+export type CreateCandidateSessionResult =
+  | { state: "ok"; sessionToken: string; applicationId: string }
   | { state: "expired" | "not_found" }
 
-export async function viewApplication(
+export async function createCandidateSession(
   token: string
-): Promise<ViewApplicationResult> {
+): Promise<CreateCandidateSessionResult> {
   const sessionToken = generateToken()
 
   return db.transaction(async (tx) => {
-    const [linkRow] = await tx
-      .select({
-        token: {
-          id: applicationTokenTable.id,
+    // Step 1 — resolve the credential. The emailed token maps to the one
+    // (application, candidate) pair it was minted for; anything else is
+    // not_found. Read-only up to and including expiry.
+    async function resolveViewToken(): Promise<
+      | { state: "ok"; applicationId: string; candidateId: string }
+      | { state: "not_found" | "expired" }
+    > {
+      const [linkRow] = await tx
+        .select({
+          applicationId: applicationTokenTable.applicationId,
           purpose: applicationTokenTable.purpose,
           expiresAt: applicationTokenTable.expiresAt,
-        },
-        application: {
-          id: applicationTable.id,
-          status: applicationTable.status,
-          applicantName: applicationTable.applicantName,
-          applicantPhone: applicationTable.applicantPhone,
-          resume: applicationTable.resume,
-          notes: applicationTable.notes,
-        },
-        candidateId: candidateTable.id,
-        jobTitle: jobTable.title,
-        organizationName: organizationTable.name,
+          candidateId: applicationTable.candidateId,
+        })
+        .from(applicationTokenTable)
+        .innerJoin(
+          applicationTable,
+          eq(applicationTokenTable.applicationId, applicationTable.id)
+        )
+        .where(eq(applicationTokenTable.tokenHash, hashToken(token)))
+        .limit(1)
+
+      if (!linkRow || linkRow.purpose !== "view") {
+        return { state: "not_found" }
+      }
+      if (new Date(linkRow.expiresAt).getTime() <= Date.now()) {
+        return { state: "expired" }
+      }
+      return {
+        state: "ok",
+        applicationId: linkRow.applicationId,
+        candidateId: linkRow.candidateId,
+      }
+    }
+
+    // Step 2 — mint the session. The only write; the caller checks the
+    // resolved credential so this can never run for an invalid token.
+    async function mintCandidateSession(candidateId: string) {
+      await tx.insert(candidateSessionTable).values({
+        candidateId,
+        tokenHash: hashToken(sessionToken),
+        expiresAt: new Date(
+          Date.now() + CANDIDATE_SESSION_TTL_MS
+        ).toISOString(),
       })
-      .from(applicationTokenTable)
-      .innerJoin(
-        applicationTable,
-        eq(applicationTokenTable.applicationId, applicationTable.id)
-      )
-      .innerJoin(jobTable, eq(applicationTable.jobId, jobTable.id))
-      .innerJoin(
-        organizationTable,
-        eq(jobTable.organizationId, organizationTable.id)
-      )
-      .innerJoin(
-        candidateTable,
-        eq(applicationTable.candidateId, candidateTable.id)
-      )
-      .where(eq(applicationTokenTable.tokenHash, hashToken(token)))
-      .limit(1)
-
-    if (!linkRow || linkRow.token.purpose !== "view") {
-      return { state: "not_found" }
-    }
-    if (new Date(linkRow.token.expiresAt).getTime() <= Date.now()) {
-      return { state: "expired" }
     }
 
-    await tx.insert(candidateSessionTable).values({
-      candidateId: linkRow.candidateId,
-      tokenHash: hashToken(sessionToken),
-      expiresAt: new Date(Date.now() + CANDIDATE_SESSION_TTL_MS).toISOString(),
-    })
+    const credentials = await resolveViewToken()
+    if (credentials.state !== "ok") {
+      return { state: credentials.state }
+    }
+
+    await mintCandidateSession(credentials.candidateId)
 
     return {
       state: "ok",
       sessionToken,
-      application: {
-        id: linkRow.application.id,
-        status: linkRow.application.status,
-        name: linkRow.application.applicantName,
-        phone: linkRow.application.applicantPhone,
-        resume: linkRow.application.resume,
-        notes: linkRow.application.notes,
-        jobTitle: linkRow.jobTitle,
-        organizationName: linkRow.organizationName,
-      },
+      applicationId: credentials.applicationId,
     }
   })
 }
 
 // ---------------------------------------------------------------
-// PATCH /applications/mine/:applicationId — session-authed edits from the
+// GET /applications/:applicationId — safe, session-authenticated read.
+// No writes and no Set-Cookie: the session was created by
+// POST /candidate-sessions. Scope check mirrors the PATCH below so a
+// cookie can never read another candidate's application (404, not 403,
+// to avoid an existence leak).
+// ---------------------------------------------------------------
+export type GetOwnApplicationResult =
+  | { state: "ok"; application: ViewedApplication }
+  | { state: "session_invalid" }
+  | { state: "forbidden" }
+
+export async function getOwnApplication(
+  sessionCookieToken: string,
+  applicationId: string
+): Promise<GetOwnApplicationResult> {
+  const [session] = await db
+    .select({ candidateId: candidateSessionTable.candidateId })
+    .from(candidateSessionTable)
+    .where(
+      and(
+        eq(candidateSessionTable.tokenHash, hashToken(sessionCookieToken)),
+        gt(candidateSessionTable.expiresAt, new Date().toISOString())
+      )
+    )
+    .limit(1)
+  if (!session) return { state: "session_invalid" }
+
+  const [application] = await db
+    .select({
+      id: applicationTable.id,
+      status: applicationTable.status,
+      createdAt: applicationTable.createdAt,
+      applicantName: applicationTable.applicantName,
+      applicantPhone: applicationTable.applicantPhone,
+      resume: applicationTable.resume,
+      notes: applicationTable.notes,
+      jobTitle: jobTable.title,
+      organizationName: organizationTable.name,
+    })
+    .from(applicationTable)
+    .innerJoin(jobTable, eq(applicationTable.jobId, jobTable.id))
+    .innerJoin(
+      organizationTable,
+      eq(jobTable.organizationId, organizationTable.id)
+    )
+    .where(
+      and(
+        eq(applicationTable.id, applicationId),
+        eq(applicationTable.candidateId, session.candidateId)
+      )
+    )
+    .limit(1)
+  if (!application) return { state: "forbidden" }
+
+  return {
+    state: "ok",
+    application: {
+      id: application.id,
+      status: application.status,
+      appliedAt: new Date(application.createdAt).toISOString(),
+      name: application.applicantName,
+      phone: application.applicantPhone,
+      resume: application.resume,
+      notes: application.notes,
+      jobTitle: application.jobTitle,
+      organizationName: application.organizationName,
+    },
+  }
+}
+
+// ---------------------------------------------------------------
+// PATCH /applications/:applicationId — session-authed edits from the
 // view/edit page. Scope check: the application must belong to the
 // session's candidate, so a cookie can never touch another candidate's
 // row. Editing name/phone syncs the base candidate profile too — the
@@ -1191,6 +1269,7 @@ export async function updateOwnApplication(
       application: {
         id: updated.id,
         status: updated.status,
+        appliedAt: new Date(updated.createdAt).toISOString(),
         name: updated.applicantName,
         phone: updated.applicantPhone,
         resume: updated.resume,

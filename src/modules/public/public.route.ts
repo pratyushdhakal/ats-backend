@@ -8,23 +8,24 @@ import { applicationIdRouteParamSchema } from "../application/application.schema
 import {
   publicApplySchema,
   publicApplyResendSchema,
+  publicCandidateSessionSchema,
   publicConfirmSchema,
   publicDeclineSchema,
   publicSlugParamSchema,
-  publicViewSchema,
   candidateApplicationUpdateSchema,
 } from "./public.schema.js"
 import {
   CANDIDATE_SESSION_TTL_SECONDS,
   applyToPublicJob,
   confirmApplication,
+  createCandidateSession,
   declineApplication,
+  getOwnApplication,
   getPublicApplyStatus,
   getPublicJobBySlug,
   discardUnclaimedConfirmToken,
   resendConfirmApplication,
   updateOwnApplication,
-  viewApplication,
 } from "./public.service.js"
 import type { PublicApplyResult } from "./public.service.js"
 import { notifyPublicApplication, sendConfirmEmail } from "./public.notify.js"
@@ -55,8 +56,14 @@ import { notifyPublicApplication, sendConfirmEmail } from "./public.notify.js"
 //                                          backs the refresh-proof panel
 //   POST /applications/confirm         -> 200 + Set-Cookie | 410 invalid
 //   POST /applications/decline         -> 200 | 410 invalid/used/expired
-//   POST /applications/view            -> 200 + Set-Cookie | 410 invalid
-//   PATCH /applications/mine/:id       -> 200 | 401 session | 404 scope
+//   POST /candidate-sessions           -> 201 + Set-Cookie | 410 invalid
+//                                          (emailed view token -> session)
+//   GET  /applications/:applicationId  -> 200 | 401 session | 404 scope
+//   PATCH /applications/:applicationId -> 200 | 401 session | 404 scope
+//
+// The emailed view token is a credential, so opening the link POSTs it to
+// /candidate-sessions; the resulting httpOnly cookie authorizes the safe
+// GET and the PATCH on the application resource.
 //
 // The session cookie is the ONLY cross-request state: proven browsers hit
 // the confirmed path on repeat applies (see public.service.ts trust model).
@@ -405,11 +412,11 @@ export const publicRoute = new Hono()
     }
   )
   .post(
-    "/applications/view",
-    sValidator("json", publicViewSchema, validationHook),
+    "/candidate-sessions",
+    sValidator("json", publicCandidateSessionSchema, validationHook),
     async (c) => {
       const { token } = c.req.valid("json")
-      const result = await viewApplication(token)
+      const result = await createCandidateSession(token)
 
       // Reusable within its TTL: only not_found/expired reach the client.
       // There is no `used` state — every valid click re-logs the candidate.
@@ -419,6 +426,8 @@ export const publicRoute = new Hono()
 
       // Same cookie contract as confirm: raw token in the httpOnly cookie,
       // sha256 in candidate_session. 90 days, refreshed on every click.
+      // The session is the created resource; the application itself is
+      // read with a safe GET using this cookie.
       setCookie(c, SESSION_COOKIE, result.sessionToken, {
         httpOnly: true,
         sameSite: "Lax",
@@ -426,11 +435,39 @@ export const publicRoute = new Hono()
         path: "/",
         maxAge: CANDIDATE_SESSION_TTL_SECONDS,
       })
+      c.header("Cache-Control", "no-store")
+      c.header("Location", `/api/public/applications/${result.applicationId}`)
+      return c.json({ applicationId: result.applicationId }, 201)
+    }
+  )
+  .get(
+    "/applications/:applicationId",
+    sValidator("param", applicationIdRouteParamSchema, validationHook),
+    async (c) => {
+      const sessionCookie = getCookie(c, SESSION_COOKIE)
+      if (!sessionCookie) {
+        throw new HTTPException(401, { message: SESSION_REQUIRED_MESSAGE })
+      }
+
+      const { applicationId } = c.req.valid("param")
+      const result = await getOwnApplication(sessionCookie, applicationId)
+
+      if (result.state === "session_invalid") {
+        throw new HTTPException(401, { message: SESSION_REQUIRED_MESSAGE })
+      }
+      // Scope check failed: the application exists but belongs to another
+      // candidate (or is gone). 404 — no cross-candidate existence leak.
+      if (result.state === "forbidden") {
+        throw new HTTPException(404, { message: "Application not found" })
+      }
+
+      // Personalized + cookie-authenticated: never cache it.
+      c.header("Cache-Control", "private, no-store")
       return c.json({ application: result.application }, 200)
     }
   )
   .patch(
-    "/applications/mine/:applicationId",
+    "/applications/:applicationId",
     sValidator("param", applicationIdRouteParamSchema, validationHook),
     sValidator("json", candidateApplicationUpdateSchema, validationHook),
     async (c) => {
