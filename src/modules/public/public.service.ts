@@ -1031,25 +1031,35 @@ export type ViewedApplication = {
 // token from the admin-link email for a candidate session. One call on
 // purpose (OAuth token-endpoint pattern): the emailed token is the
 // credential, so verifying it is not a preceding step — it is the access
-// check that gates the only write here. Resolve + insert share one
-// transaction so a session is never minted against a token/candidate
-// row that vanished mid-flight (deleting an application cascades its
-// tokens). NOT single-use: the emailed token stays valid for its whole
-// TTL so the candidate can return after clearing cookies (an admin
-// cannot re-send — re-linking the same pair is a 409). Each exchange
-// within the TTL issues/slides a fresh 90-day candidate session; the
-// page then reads/edits the ONE application the session owns via
-// GET/PATCH /applications/:applicationId. Deliberately no `usedAt`
-// claim and no confirmation semantics: the application is already
-// `confirmed` from birth.
+// check that gates the only write here. Resolve + the session write
+// share one transaction so a session is never minted against a
+// token/candidate row that vanished mid-flight (deleting an application
+// cascades its tokens). NOT single-use: the emailed token stays valid
+// for its whole TTL so the candidate can return after clearing cookies
+// (an admin cannot re-send — re-linking the same pair is a 409). Each
+// exchange REFRESHES the candidate's one live session instead of
+// stacking a new row: the browser's own session just slides (expiry
+// re-anchored at now + 90d), a cookie-less visit re-signs the newest
+// live row in place, and only a candidate with nothing live mints a
+// fresh row. The page then reads/edits the ONE application the session
+// owns via GET/PATCH /applications/:applicationId. Deliberately no
+// `usedAt` claim and no confirmation semantics: the application is
+// already `confirmed` from birth.
 // ---------------------------------------------------------------
 export type CreateCandidateSessionResult =
   | { state: "ok"; sessionToken: string; applicationId: string }
   | { state: "expired" | "not_found" }
 
 export async function createCandidateSession(
-  token: string
+  token: string,
+  // The hf_candidate_session raw token when the browser brought one:
+  // still valid for the resolved candidate -> THAT row slides in place
+  // (same cookie identity) instead of anything being re-signed.
+  sessionCookieToken?: string
 ): Promise<CreateCandidateSessionResult> {
+  // Fresh raw credential for the re-sign/mint paths below; minted before
+  // the lookup so ok-result assembly stays trivial (dropped, never
+  // stored, when the token turns out invalid).
   const sessionToken = generateToken()
 
   return db.transaction(async (tx) => {
@@ -1088,16 +1098,82 @@ export async function createCandidateSession(
       }
     }
 
-    // Step 2 — mint the session. The only write; the caller checks the
+    // Step 2 — slide or mint the session; returns the raw token the
+    // response cookie must carry. The only writes; the caller checks the
     // resolved credential so this can never run for an invalid token.
-    async function mintCandidateSession(candidateId: string) {
+    async function slideOrMintCandidateSession(
+      candidateId: string
+    ): Promise<string> {
+      const now = new Date().toISOString()
+      const freshExpiresAt = new Date(
+        Date.now() + CANDIDATE_SESSION_TTL_MS
+      ).toISOString()
+
+      // (a) The cookie this browser brought is still valid for the
+      // resolved candidate — no new row, no new credential: the row just
+      // slides (expiry re-anchored + lastUsed stamped) and the same raw
+      // token comes back so the Set-Cookie maxAge restarts too.
+      if (sessionCookieToken) {
+        const [presented] = await tx
+          .select({ id: candidateSessionTable.id })
+          .from(candidateSessionTable)
+          .where(
+            and(
+              eq(candidateSessionTable.candidateId, candidateId),
+              eq(
+                candidateSessionTable.tokenHash,
+                hashToken(sessionCookieToken)
+              ),
+              gt(candidateSessionTable.expiresAt, now)
+            )
+          )
+          .limit(1)
+        if (presented) {
+          await tx
+            .update(candidateSessionTable)
+            .set({ lastUsedAt: now, expiresAt: freshExpiresAt })
+            .where(eq(candidateSessionTable.id, presented.id))
+          return sessionCookieToken
+        }
+      }
+
+      // (b) Cookieless visit: re-sign the newest live row this candidate
+      // owns — this exchange's raw token becomes that row's credential,
+      // so the visit relogs ONE session instead of stacking a duplicate
+      // row every time the link is reopened. Other live rows (other
+      // devices) keep their own credentials. Newest-first matches the
+      // row the candidate's previous visit most recently produced, so
+      // the browser's own cookie is the one normally re-signed.
+      const [live] = await tx
+        .select({ id: candidateSessionTable.id })
+        .from(candidateSessionTable)
+        .where(
+          and(
+            eq(candidateSessionTable.candidateId, candidateId),
+            gt(candidateSessionTable.expiresAt, now)
+          )
+        )
+        .orderBy(desc(candidateSessionTable.createdAt))
+        .limit(1)
+      if (live) {
+        await tx
+          .update(candidateSessionTable)
+          .set({
+            tokenHash: hashToken(sessionToken),
+            lastUsedAt: now,
+            expiresAt: freshExpiresAt,
+          })
+          .where(eq(candidateSessionTable.id, live.id))
+        return sessionToken
+      }
+
+      // (c) Nothing live (every session expired) — mint a fresh row.
       await tx.insert(candidateSessionTable).values({
         candidateId,
         tokenHash: hashToken(sessionToken),
-        expiresAt: new Date(
-          Date.now() + CANDIDATE_SESSION_TTL_MS
-        ).toISOString(),
+        expiresAt: freshExpiresAt,
       })
+      return sessionToken
     }
 
     const credentials = await resolveViewToken()
@@ -1105,11 +1181,13 @@ export async function createCandidateSession(
       return { state: credentials.state }
     }
 
-    await mintCandidateSession(credentials.candidateId)
+    const cookieToken = await slideOrMintCandidateSession(
+      credentials.candidateId
+    )
 
     return {
       state: "ok",
-      sessionToken,
+      sessionToken: cookieToken,
       applicationId: credentials.applicationId,
     }
   })

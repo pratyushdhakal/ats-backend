@@ -416,7 +416,13 @@ export const publicRoute = new Hono()
     sValidator("json", publicCandidateSessionSchema, validationHook),
     async (c) => {
       const { token } = c.req.valid("json")
-      const result = await createCandidateSession(token)
+      // A still-valid hf_candidate_session from an earlier visit lets the
+      // service slide that row in place (same cookie identity continues)
+      // instead of re-signing anything.
+      const result = await createCandidateSession(
+        token,
+        getCookie(c, SESSION_COOKIE)
+      )
 
       // Reusable within its TTL: only not_found/expired reach the client.
       // There is no `used` state — every valid click re-logs the candidate.
