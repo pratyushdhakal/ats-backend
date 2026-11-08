@@ -213,12 +213,18 @@ export const candidateSessionTable = pgTable(
 )
 
 // ---------------------------------------------------------------
-// APPLICATION_TOKEN — one-time emailed-link tokens.
+// APPLICATION_TOKEN — emailed-link tokens.
 // purpose: 'confirm' | 'view' | 'decline' (pg enum; extending it needs
-// a migration). usedAt null until clicked; hash lookup + expiry + usedAt
-// make confirm/decline single-use. 'view' is reusable within its TTL (no
-// usedAt claim) so the candidate can return. TTL: confirm 24h,
-// view/decline 7d (set by the minting sites).
+// a migration). usedAt null until clicked; hash lookup + expiry +
+// usedAt make confirm/decline single-use. 'view' is reusable within
+// its TTL — until the link-email mint ROTATES the live generation
+// (application.notify.ts: newest email wins, old hash overwritten in
+// place) or a decline claim SUPERSEDES the sibling view link (using
+// the decline link ends all emailed access for the pair, public.service).
+// The partial unique index below makes "at most one LIVE generation
+// per (application, purpose)" structural: confirm keeps its
+// mark-used-then-insert history; view/decline rotate in place.
+// TTL: confirm 24h, view/decline 7d (set by the minting sites).
 // ---------------------------------------------------------------
 export const applicationTokenTable = pgTable(
   "application_token",
@@ -238,6 +244,12 @@ export const applicationTokenTable = pgTable(
   },
   (table) => [
     uniqueIndex("application_token_hash_uq").on(table.tokenHash),
+    // One LIVE link per (application, purpose): the WHERE predicate keeps
+    // dead (usedAt) rows — including the confirm flow's historical ones —
+    // out of the index, so they never violate it.
+    uniqueIndex("application_token_unclaimed_pair_uq")
+      .on(table.applicationId, table.purpose)
+      .where(sql`used_at IS NULL`),
     index("application_token_app_idx").on(table.applicationId),
     index("application_token_expires_at_idx").on(table.expiresAt),
   ]

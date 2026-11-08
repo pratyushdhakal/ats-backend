@@ -74,6 +74,11 @@ const DECLINED_APPLY_MESSAGE =
 const INVALID_LINK_MESSAGE =
   "This link is invalid, expired, or has already been used"
 const DECLINED_MESSAGE = "This application was declined"
+// GET/PATCH on a declined application: the candidate withdrew it via
+// their emailed decline link, so their leftover active session may no
+// longer read or edit it. The dedicated 409 lets the UI render its
+// "you've withdrawn" panel instead of the dead-link one.
+const APPLICATION_DECLINED_MESSAGE = "You've withdrawn this application"
 const SESSION_REQUIRED_MESSAGE =
   "Your session has expired. Open the review link from your email again."
 
@@ -466,6 +471,13 @@ export const publicRoute = new Hono()
       if (result.state === "forbidden") {
         throw new HTTPException(404, { message: "Application not found" })
       }
+      // Withdrawn via the emailed decline link: the leftover session can
+      // still authenticate, but the application is frozen and hidden.
+      if (result.state === "declined") {
+        throw new HTTPException(409, {
+          message: APPLICATION_DECLINED_MESSAGE,
+        })
+      }
 
       // Personalized + cookie-authenticated: never cache it.
       c.header("Cache-Control", "private, no-store")
@@ -497,6 +509,13 @@ export const publicRoute = new Hono()
       // candidate (or is gone). 404 — no cross-candidate existence leak.
       if (result.state === "forbidden") {
         throw new HTTPException(404, { message: "Application not found" })
+      }
+      // Withdrawn via the emailed decline link: frozen row — no edits
+      // from the leftover session.
+      if (result.state === "declined") {
+        throw new HTTPException(409, {
+          message: APPLICATION_DECLINED_MESSAGE,
+        })
       }
 
       return c.json({ application: result.application }, 200)

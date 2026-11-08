@@ -1045,9 +1045,10 @@ export type ViewedApplication = {
 // cookie — N devices hold N simultaneously-valid sessions and none
 // ever kicks another. The page then reads/edits the ONE application
 // the session's candidate owns via GET/PATCH
-// /applications/:applicationId. Deliberately no `usedAt` claim and no
-// confirmation semantics: the application is already `confirmed` from
-// birth.
+// /applications/:applicationId. Honors the resolver's usedAt check:
+// rotation (application.notify.ts) and a decline claim instantly kill
+// the view generation, so every exchange only ever accepts the one
+// live link.
 // ---------------------------------------------------------------
 export type CreateCandidateSessionResult =
   | { state: "ok"; sessionToken: string; applicationId: string }
@@ -1085,7 +1086,15 @@ export async function createCandidateSession(
           applicationTable,
           eq(applicationTokenTable.applicationId, applicationTable.id)
         )
-        .where(eq(applicationTokenTable.tokenHash, hashToken(token)))
+        .where(
+          and(
+            eq(applicationTokenTable.tokenHash, hashToken(token)),
+            // usedAt set = rotated away (newer email) or superseded by a
+            // decline claim: dead like anything that doesn't resolve —
+            // no oracle between "never existed" and "was replaced".
+            isNull(applicationTokenTable.usedAt)
+          )
+        )
         .limit(1)
 
       if (!linkRow || linkRow.purpose !== "view") {
@@ -1185,6 +1194,9 @@ export type GetOwnApplicationResult =
   | { state: "ok"; application: ViewedApplication }
   | { state: "session_invalid" }
   | { state: "forbidden" }
+  // The candidate withdrew via their emailed decline link: their live
+  // session no longer reaches the (now org-hidden) application.
+  | { state: "declined" }
 
 export async function getOwnApplication(
   sessionCookieToken: string,
@@ -1206,6 +1218,7 @@ export async function getOwnApplication(
     .select({
       id: applicationTable.id,
       status: applicationTable.status,
+      confirmationStatus: applicationTable.confirmationStatus,
       createdAt: applicationTable.createdAt,
       applicantName: applicationTable.applicantName,
       applicantPhone: applicationTable.applicantPhone,
@@ -1228,6 +1241,13 @@ export async function getOwnApplication(
     )
     .limit(1)
   if (!application) return { state: "forbidden" }
+
+  // Withdrawn ("I didn't apply"): the candidate keeps the session, but
+  // the application left the org's pipeline and its emailed access died
+  // with the decline claim — a leftover session may not read it either.
+  if (application.confirmationStatus === "declined") {
+    return { state: "declined" }
+  }
 
   return {
     state: "ok",
@@ -1258,6 +1278,10 @@ export type UpdateOwnApplicationResult =
   | { state: "ok"; application: Omit<ViewedApplication, "jobTitle" | "organizationName"> }
   | { state: "session_invalid" }
   | { state: "forbidden" }
+  // Withdrawn via the emailed decline link: edits are refused even for
+  // a leftover live session — a declined row is frozen, otherwise quiet
+  // edits would resurface if an admin re-linked the candidate later.
+  | { state: "declined" }
 
 export async function updateOwnApplication(
   sessionCookieToken: string,
@@ -1292,6 +1316,13 @@ export async function updateOwnApplication(
       .limit(1)
       .for("update")
     if (!application) return { state: "forbidden" }
+
+    // Withdrawn ("I didn't apply"): frozen. A declined row is hidden
+    // from the org and its emailed access died with the decline claim;
+    // a leftover live session must not edit it either.
+    if (application.confirmationStatus === "declined") {
+      return { state: "declined" }
+    }
 
     const [updated] = await tx
       .update(applicationTable)
@@ -1417,6 +1448,23 @@ export async function declineApplication(
       )
       .returning()
     if (!claimed) return { state: "used" }
+
+    // Withdrawal ends all emailed access for the pair: the sibling VIEW
+    // link dies with the decline claim (the rotation invariant guarantees
+    // at most one live view link exists). Both layers covered — this
+    // usedAt kills the token at the exchange resolver's usedAt check, and
+    // the declined gate refuses the candidate's leftover live session on
+    // GET/PATCH.
+    await tx
+      .update(applicationTokenTable)
+      .set({ usedAt })
+      .where(
+        and(
+          eq(applicationTokenTable.applicationId, linkRow.application.id),
+          eq(applicationTokenTable.purpose, "view"),
+          isNull(applicationTokenTable.usedAt)
+        )
+      )
 
     // Only ever moves `confirmed` -> `declined`; any other state is left
     // untouched (a deleted application cascades its token away, so `ok`

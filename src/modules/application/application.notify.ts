@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm"
 import { resend } from "../../lib/email.js"
 import {
   getApplicantAddedEmailHtml,
@@ -11,8 +12,12 @@ import type { CreatedApplication } from "./application.service.js"
 
 // View + decline links live longer than confirm links: the candidate may
 // open the "you've been added" email days later, and both actions must
-// still be available. View tokens are REUSABLE within their TTL (each
-// click re-issues the candidate session); decline stays single-use.
+// still be available. Each mint ROTATES the one live generation for its
+// purpose (partial unique index on unclaimed rows): re-linking the
+// application instantly invalidates every link from older emails —
+// the newest email is the only one that works. Within one generation
+// the view link stays reusable (each click re-issues the candidate
+// session); decline stays single-use.
 const VIEW_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000
 const DECLINE_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000
 
@@ -30,17 +35,36 @@ async function mintApplicationLink(
   ttlMs: number
 ): Promise<string | undefined> {
   try {
+    // Rotation — the newest link email is the only one that works. The
+    // partial unique index (application_id, purpose) WHERE used_at IS
+    // NULL makes "one live generation" structural: with a live row
+    // present this upsert ROTATES it in place (new hash, fresh expiry,
+    // usedAt reset), so every hash from older emails matches nothing;
+    // with no live row (used on decline / historical dead rows) it
+    // inserts fresh while dead rows stay as history. One atomic
+    // statement per purpose — no invalidation pass needed.
+    const expiresAt = new Date(Date.now() + ttlMs).toISOString()
     const token = generateToken()
-    await db.insert(applicationTokenTable).values({
-      applicationId,
-      tokenHash: hashToken(token),
-      purpose,
-      expiresAt: new Date(Date.now() + ttlMs).toISOString(),
-    })
+    await db
+      .insert(applicationTokenTable)
+      .values({
+        applicationId,
+        tokenHash: hashToken(token),
+        purpose,
+        expiresAt,
+      })
+      .onConflictDoUpdate({
+        target: [
+          applicationTokenTable.applicationId,
+          applicationTokenTable.purpose,
+        ],
+        targetWhere: sql`used_at IS NULL`,
+        set: { tokenHash: hashToken(token), expiresAt, usedAt: null },
+      })
     const path = purpose === "view" ? "application" : "apply/decline"
     return `${buildFrontendBase()}/${path}/${token}`
   } catch (err) {
-    console.error(`[application] ${purpose} token insert failed:`, err)
+    console.error(`[application] ${purpose} token mint/rotate failed:`, err)
     return undefined
   }
 }
