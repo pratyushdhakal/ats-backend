@@ -73,6 +73,13 @@ const DECLINED_APPLY_MESSAGE =
   "You previously withdrew your application for this job"
 const INVALID_LINK_MESSAGE =
   "This link is invalid, expired, or has already been used"
+// The VIEW exchange needs its own sentence: view tokens are REUSABLE
+// within their TTL — "already been used" would accuse the candidate's
+// own successful clicks, while the real killers are rotation (newer
+// email), a decline claim, expiry, or never existing. View-link deaths
+// still collapse into ONE line (no tell which flavor fired); the word
+// "used" just doesn't belong to this door.
+const VIEW_LINK_INVALID_MESSAGE = "This link is invalid or has expired"
 const DECLINED_MESSAGE = "This application was declined"
 // GET/PATCH on a declined application: the candidate withdrew it via
 // their emailed decline link, so their leftover active session may no
@@ -430,9 +437,10 @@ export const publicRoute = new Hono()
       )
 
       // Reusable within its TTL: only not_found/expired reach the client.
-      // There is no `used` state — every valid click re-logs the candidate.
+      // There is no `used` state — every valid click re-logs the candidate,
+      // so the message must never say "already been used".
       if (result.state !== "ok") {
-        throw new HTTPException(410, { message: INVALID_LINK_MESSAGE })
+        throw new HTTPException(410, { message: VIEW_LINK_INVALID_MESSAGE })
       }
 
       // Same cookie contract as confirm: raw token in the httpOnly cookie,
