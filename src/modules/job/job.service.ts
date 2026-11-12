@@ -1,4 +1,4 @@
-import { and, desc, eq, getTableColumns, ilike, notExists, or, sql } from "drizzle-orm"
+import { and, desc, eq, ilike, inArray, notExists, or, sql } from "drizzle-orm"
 import { randomUUID } from "node:crypto"
 import { db } from "../../db/index.js"
 import { applicationTable, candidateTable, jobTable } from "../../db/schema.js"
@@ -20,22 +20,133 @@ const countConfirmed = sql<number>`count(${applicationTable.jobId}) filter (wher
   Number
 )
 
-// Direct port of hireflow `server/services/jobs.ts` (tRPC removed, same
-// org-scoped queries + same stats shape so the jobs table/cards keep working).
+// List responses come in two shapes, chosen per request so payloads stay
+// lean:
+// - jobs page (no ?excludeCandidateId=): every field the card, share link
+//   and edit dialog read, plus the pipeline stats (the LEFT JOIN/GROUP BY
+//   bucket). Columns no UI reads (organizationId, updatedAt) are dropped.
+// - link picker (?excludeCandidateId=): id/title/status only (+ the pair
+//   chip so Pending/Declined/Expired rows link consciously) — no stats, so
+//   the ENTIRE LEFT JOIN + GROUP BY goes away with them.
+type PairConfirmationStatus =
+  (typeof applicationTable.confirmationStatus.enumValues)[number]
+
+export type JobWithStats = Omit<
+  typeof jobTable.$inferSelect,
+  "organizationId" | "updatedAt"
+> & {
+  stats: {
+    totalApplications: number
+    toReview: number
+    interviewing: number
+    hired: number
+  }
+}
+
+export type JobPickerRow = Pick<
+  typeof jobTable.$inferSelect,
+  "id" | "title" | "status"
+> & {
+  linkedConfirmationStatus: PairConfirmationStatus | null
+}
 
 export async function getJobs(
   organizationId: string,
   // Note: `GetJobsQuery` output always carries a `q` key (zod transform
   // keeps the key, empty -> undefined), so the default spells it out.
   filter: GetJobsQuery
-) {
+): Promise<JobPickerRow[] | JobWithStats[]> {
   // `filter.q` arrives pre-normalized by getJobsQuerySchema (trimmed,
   // empty -> undefined) — matched case-insensitively against title +
   // location + id::text (partial uuid, same as hireflow client includes()).
+  // ILIKE may target unprojected columns (location / id) — legal SQL.
   const qPattern = filter.q ? `%${escapeLike(filter.q)}%` : undefined
+  const where = and(
+    eq(jobTable.organizationId, organizationId),
+    filter.status ? eq(jobTable.status, filter.status) : undefined,
+    filter.workType ? eq(jobTable.workType, filter.workType) : undefined,
+    filter.excludeCandidateId
+      ? notExists(
+          db
+            .select()
+            .from(applicationTable)
+            .where(
+              and(
+                eq(applicationTable.jobId, jobTable.id),
+                eq(
+                  applicationTable.candidateId,
+                  filter.excludeCandidateId
+                ),
+                // Pending public applies stay hidden from the org, so
+                // they must not hide the job from the link picker.
+                eq(applicationTable.confirmationStatus, "confirmed")
+              )
+            )
+        )
+      : undefined,
+    qPattern
+      ? or(
+        ilike(jobTable.title, qPattern),
+        ilike(jobTable.location, qPattern),
+        ilike(sql`${jobTable.id}::text`, qPattern)
+      )
+      : undefined
+  )
+
+  // Link picker (?excludeCandidateId=): no stats rating, no join. One
+  // indexed pair lookup chips rows that already hold a non-confirmed
+  // (job, this candidate) application; confirmed pairs are gone via the
+  // anti-join above, so a non-null chip is pending / declined / expired.
+  if (filter.excludeCandidateId) {
+    const rows = await db
+      .select({
+        id: jobTable.id,
+        title: jobTable.title,
+        status: jobTable.status,
+      })
+      .from(jobTable)
+      .where(where)
+      .orderBy(desc(jobTable.createdAt), desc(jobTable.id))
+
+    const pairRows = await db
+      .select({
+        jobId: applicationTable.jobId,
+        confirmationStatus: applicationTable.confirmationStatus,
+      })
+      .from(applicationTable)
+      .where(
+        and(
+          eq(applicationTable.candidateId, filter.excludeCandidateId),
+          inArray(
+            applicationTable.jobId,
+            rows.map((r) => r.id)
+          )
+        )
+      )
+    const pairByJob = new Map(
+      pairRows.map((p) => [p.jobId, p.confirmationStatus])
+    )
+
+    return rows.map((j) => ({
+      ...j,
+      linkedConfirmationStatus: pairByJob.get(j.id) ?? null,
+    }))
+  }
+
+  // Page bucket: the jobs table/cards payload — this is where the LEFT
+  // JOIN + GROUP BY for the stats live.
   const rows = await db
     .select({
-      ...getTableColumns(jobTable),
+      id: jobTable.id,
+      title: jobTable.title,
+      description: jobTable.description,
+      status: jobTable.status,
+      workType: jobTable.workType,
+      location: jobTable.location,
+      maxCapacity: jobTable.maxCapacity,
+      publicSlug: jobTable.publicSlug,
+      isPublic: jobTable.isPublic,
+      createdAt: jobTable.createdAt,
       totalApplications: countConfirmed,
       toReview: countWhere("applied"),
       interviewing: countWhere("interview"),
@@ -43,39 +154,7 @@ export async function getJobs(
     })
     .from(jobTable)
     .leftJoin(applicationTable, eq(applicationTable.jobId, jobTable.id))
-    .where(
-      and(
-        eq(jobTable.organizationId, organizationId),
-        filter.status ? eq(jobTable.status, filter.status) : undefined,
-        filter.workType ? eq(jobTable.workType, filter.workType) : undefined,
-        filter.excludeCandidateId
-          ? notExists(
-              db
-                .select()
-                .from(applicationTable)
-                .where(
-                  and(
-                    eq(applicationTable.jobId, jobTable.id),
-                    eq(
-                      applicationTable.candidateId,
-                      filter.excludeCandidateId
-                    ),
-                    // Pending public applies stay hidden from the org, so
-                    // they must not hide the job from the link picker.
-                    eq(applicationTable.confirmationStatus, "confirmed")
-                  )
-                )
-            )
-          : undefined,
-        qPattern
-          ? or(
-            ilike(jobTable.title, qPattern),
-            ilike(jobTable.location, qPattern),
-            ilike(sql`${jobTable.id}::text`, qPattern)
-          )
-          : undefined
-      )
-    )
+    .where(where)
     .groupBy(jobTable.id)
     .orderBy(desc(jobTable.createdAt), desc(jobTable.id))
 
@@ -173,4 +252,3 @@ export async function deleteJob(organizationId: string, jobId: string) {
 }
 
 export type JobList = Awaited<ReturnType<typeof getJobs>>
-export type JobWithStats = JobList[number]

@@ -18,8 +18,10 @@ import {
   CANDIDATE_SESSION_TTL_SECONDS,
   applyToPublicJob,
   confirmApplication,
+  confirmOwnApplication,
   createCandidateSession,
   declineApplication,
+  declineOwnApplication,
   getOwnApplication,
   getPublicApplyStatus,
   getPublicJobBySlug,
@@ -60,10 +62,20 @@ import { notifyPublicApplication, sendConfirmEmail } from "./public.notify.js"
 //                                          (emailed view token -> session)
 //   GET  /applications/:applicationId  -> 200 | 401 session | 404 scope
 //   PATCH /applications/:applicationId -> 200 | 401 session | 404 scope
+//   POST /applications/:applicationId/confirm
+//                                        -> 200 | 401 session | 404 scope
+//                                          | 409 declined | 410 expired
+//   POST /applications/:applicationId/decline
+//                                        -> 200 | 401 session | 404 scope
+//                                          | 409 declined | 410 expired
 //
 // The emailed view token is a credential, so opening the link POSTs it to
 // /candidate-sessions; the resulting httpOnly cookie authorizes the safe
-// GET and the PATCH on the application resource.
+// GET, the PATCH, the confirm and the withdraw on the application
+// resource. The session proves inbox access — the same level the emailed
+// confirm token carries — so a candidate sitting on the review page can
+// submit or withdraw a still-pending application without going back to
+// their email.
 //
 // The session cookie is the ONLY cross-request state: proven browsers hit
 // the confirmed path on repeat applies (see public.service.ts trust model).
@@ -86,10 +98,38 @@ const DECLINED_MESSAGE = "This application was declined"
 // longer read or edit it. The dedicated 409 lets the UI render its
 // "you've withdrawn" panel instead of the dead-link one.
 const APPLICATION_DECLINED_MESSAGE = "You've withdrawn this application"
+// Swept by the expiry job: the confirmation window lapsed before the
+// candidate confirmed, so the application never entered the pipeline.
+// Distinct from a dead link and from a withdrawal — the link works, the
+// application simply expired — so the body carries `outcome: "expired"`
+// and the job it belonged to, letting the UI explain the situation and
+// offer the way back (re-apply from the job page).
+const APPLICATION_EXPIRED_MESSAGE =
+  "This application expired before it was confirmed"
 const SESSION_REQUIRED_MESSAGE =
   "Your session has expired. Open the review link from your email again."
 
 const SESSION_COOKIE = "hf_candidate_session"
+
+// The one error shape every "this application expired" answer uses.
+// Returned directly (not thrown) because the global onError handler
+// rebuilds HTTPException bodies as `{ message }` and would drop the
+// `outcome` tag the client branches on — same convention as the
+// `outcome: "declined"` 409 above.
+function expiredApplicationBody(data: {
+  jobPublicSlug?: string | null
+  organizationName?: string | null
+  jobTitle?: string | null
+}) {
+  return {
+    outcome: "expired" as const,
+    status: "expired" as const,
+    message: APPLICATION_EXPIRED_MESSAGE,
+    jobPublicSlug: data.jobPublicSlug ?? null,
+    organizationName: data.organizationName ?? null,
+    jobTitle: data.jobTitle ?? null,
+  }
+}
 
 export const publicRoute = new Hono()
   .get(
@@ -176,6 +216,11 @@ export const publicRoute = new Hono()
               result.outcome === "pending_refreshed"
                 ? result.snapshotChanged
                 : true,
+            // Which application the pair points at + whether THIS browser
+            // may manage it (it holds a session that owns it). The panel
+            // offers view/edit/cancel only when canManage says yes.
+            applicationId: result.applicationId,
+            canManage: result.canManage,
             // Minted: the confirm email accompanied this submit and
             // emailSent reports actual delivery. In-window silent
             // reuse (no token): no email was in play, so emailSent is
@@ -202,6 +247,13 @@ export const publicRoute = new Hono()
             status: result.status,
             jobTitle: result.jobTitle,
             organizationName: result.organizationName,
+            // Which application was created + whether THIS browser may
+            // manage it. The trusted-browser path (created + confirmed)
+            // holds a session, so the panel can link straight into the
+            // review page; the pending path has no session yet, so it
+            // must not offer those actions.
+            applicationId: result.applicationId,
+            canManage: result.canManage,
             // Pending creation: report actual delivery, not the mint — a
             // failed send must read as "no email yet" in the UI, and its
             // window is omitted for the same reason.
@@ -227,6 +279,10 @@ export const publicRoute = new Hono()
           status: result.status,
           jobTitle: result.jobTitle,
           organizationName: result.organizationName,
+          // The pair is already confirmed — the panel can link into the
+          // review page when this browser holds a session for it.
+          applicationId: result.applicationId,
+          canManage: result.canManage,
         },
         200
       )
@@ -288,6 +344,7 @@ export const publicRoute = new Hono()
             jobTitle: result.jobTitle,
             organizationName: result.organizationName,
             rawToken: result.confirmToken,
+            applicationId: result.applicationId,
           }
         )
         if (!sent) {
@@ -394,9 +451,94 @@ export const publicRoute = new Hono()
           jobTitle: result.jobTitle,
           organizationName: result.organizationName,
           applicantName: result.applicantName,
+          // Lets the success screen offer "View or edit your application"
+          // without another email: the session cookie set above already
+          // authorizes the review page for this application.
+          applicationId: result.applicationId,
         },
         200
       )
+    }
+  )
+  .post(
+    "/applications/:applicationId/confirm",
+    sValidator("param", applicationIdRouteParamSchema, validationHook),
+    async (c) => {
+      const sessionCookie = getCookie(c, SESSION_COOKIE)
+      if (!sessionCookie) {
+        throw new HTTPException(401, { message: SESSION_REQUIRED_MESSAGE })
+      }
+
+      const { applicationId } = c.req.valid("param")
+      const result = await confirmOwnApplication(sessionCookie, applicationId)
+
+      if (result.state === "session_invalid") {
+        throw new HTTPException(401, { message: SESSION_REQUIRED_MESSAGE })
+      }
+      // Scope check failed: 404, no cross-candidate existence leak.
+      if (result.state === "forbidden") {
+        throw new HTTPException(404, { message: "Application not found" })
+      }
+      // Withdrawn via the emailed decline link: frozen, never confirmed.
+      if (result.state === "declined") {
+        throw new HTTPException(409, {
+          message: APPLICATION_DECLINED_MESSAGE,
+        })
+      }
+      // Swept by the expiry job — the candidate applies again instead.
+      if (result.state === "expired") {
+        return c.json(
+          expiredApplicationBody({
+            jobPublicSlug: result.jobPublicSlug,
+            organizationName: result.organizationName,
+            jobTitle: result.jobTitle,
+          }),
+          410
+        )
+      }
+
+      return c.json({ application: result.application }, 200)
+    }
+  )
+  .post(
+    "/applications/:applicationId/decline",
+    sValidator("param", applicationIdRouteParamSchema, validationHook),
+    async (c) => {
+      const sessionCookie = getCookie(c, SESSION_COOKIE)
+      if (!sessionCookie) {
+        throw new HTTPException(401, { message: SESSION_REQUIRED_MESSAGE })
+      }
+
+      const { applicationId } = c.req.valid("param")
+      const result = await declineOwnApplication(sessionCookie, applicationId)
+
+      if (result.state === "session_invalid") {
+        throw new HTTPException(401, { message: SESSION_REQUIRED_MESSAGE })
+      }
+      // Scope check failed: 404, no cross-candidate existence leak.
+      if (result.state === "forbidden") {
+        throw new HTTPException(404, { message: "Application not found" })
+      }
+      // Already withdrawn: the same settled outcome the GET/PATCH gate
+      // answers with, so the client renders one withdrawn panel.
+      if (result.state === "declined") {
+        throw new HTTPException(409, {
+          message: APPLICATION_DECLINED_MESSAGE,
+        })
+      }
+      // Swept by the expiry job — the row is not in the pipeline anyway.
+      if (result.state === "expired") {
+        return c.json(
+          expiredApplicationBody({
+            jobPublicSlug: result.jobPublicSlug,
+            organizationName: result.organizationName,
+            jobTitle: result.jobTitle,
+          }),
+          410
+        )
+      }
+
+      return c.json({ withdrawn: true }, 200)
     }
   )
   .post(
@@ -409,6 +551,21 @@ export const publicRoute = new Hono()
       // Single-use + expiry + purpose all collapse into one client
       // message; a used decline token means the request already went
       // through (or raced), so 410 is correct in every failure case.
+      //
+      // `application_expired` is the one case that is NOT a dead link:
+      // the link worked, but the row was swept by the expiry job, so
+      // there was nothing to withdraw. Its own body, so the page can say
+      // what actually happened instead of "your application was removed".
+      if (result.state === "application_expired") {
+        return c.json(
+          expiredApplicationBody({
+            jobPublicSlug: result.jobPublicSlug,
+            organizationName: result.organizationName,
+            jobTitle: result.jobTitle,
+          }),
+          410
+        )
+      }
       if (result.state !== "ok") {
         throw new HTTPException(410, { message: INVALID_LINK_MESSAGE })
       }
@@ -439,6 +596,21 @@ export const publicRoute = new Hono()
       // Reusable within its TTL: only not_found/expired reach the client.
       // There is no `used` state — every valid click re-logs the candidate,
       // so the message must never say "already been used".
+      //
+      // `application_expired` is the one exception: the LINK is alive, the
+      // application it points at was swept by the expiry job. It gets its
+      // own body so the client can say what actually happened and offer
+      // the way back instead of blaming the link.
+      if (result.state === "application_expired") {
+        return c.json(
+          expiredApplicationBody({
+            jobPublicSlug: result.jobPublicSlug,
+            organizationName: result.organizationName,
+            jobTitle: result.jobTitle,
+          }),
+          410
+        )
+      }
       if (result.state !== "ok") {
         throw new HTTPException(410, { message: VIEW_LINK_INVALID_MESSAGE })
       }
@@ -486,6 +658,19 @@ export const publicRoute = new Hono()
           message: APPLICATION_DECLINED_MESSAGE,
         })
       }
+      // Swept by the expiry job: the candidate never confirmed it, so it
+      // never reached the org. The leftover session may not read it — and
+      // the body carries the job, so the client can offer "apply again".
+      if (result.state === "expired") {
+        return c.json(
+          expiredApplicationBody({
+            jobPublicSlug: result.jobPublicSlug,
+            organizationName: result.organizationName,
+            jobTitle: result.jobTitle,
+          }),
+          410
+        )
+      }
 
       // Personalized + cookie-authenticated: never cache it.
       c.header("Cache-Control", "private, no-store")
@@ -524,6 +709,20 @@ export const publicRoute = new Hono()
         throw new HTTPException(409, {
           message: APPLICATION_DECLINED_MESSAGE,
         })
+      }
+      // Swept by the expiry job: frozen for the same reason. The PATCH
+      // must not write to a row that never entered the pipeline — quiet
+      // edits there would resurface the moment an admin re-linked the
+      // candidate.
+      if (result.state === "expired") {
+        return c.json(
+          expiredApplicationBody({
+            jobPublicSlug: result.jobPublicSlug,
+            organizationName: result.organizationName,
+            jobTitle: result.jobTitle,
+          }),
+          410
+        )
       }
 
       return c.json({ application: result.application }, 200)

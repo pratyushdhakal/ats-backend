@@ -21,6 +21,28 @@ import type { CreatedApplication } from "./application.service.js"
 const VIEW_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000
 const DECLINE_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000
 
+// The candidate-facing link pair ANY application email may carry:
+// view/edit (reusable within TTL) + decline (single-use withdraw). Both
+// rotate in place, so minting for a NEW email invalidates the links in
+// every older one — "the newest email is the only one that works" is a
+// feature here: a lost or superseded email stops being a live credential.
+// Exported for the public confirm email (public.notify.ts), which sends
+// the same pair to a self-applied candidate instead of the admin-link
+// email below. Returns undefined per link when a mint fails — callers
+// degrade to "email without that link", never to a failed send.
+export async function mintCandidateLinks(
+  applicationId: string
+): Promise<{ viewUrl?: string; declineUrl?: string }> {
+  return {
+    viewUrl: await mintApplicationLink(applicationId, "view", VIEW_TOKEN_TTL_MS),
+    declineUrl: await mintApplicationLink(
+      applicationId,
+      "decline",
+      DECLINE_TOKEN_TTL_MS
+    ),
+  }
+}
+
 function buildFrontendBase(): string {
   return (
     process.env.FRONTEND_URL ??
@@ -80,12 +102,13 @@ export async function notifyCandidateApplicationCreated(
     return
   }
   try {
+    const { viewUrl, declineUrl } = await mintCandidateLinks(application.id)
     const params: ApplicantAddedEmailParams = {
       candidateName: application.candidate.name,
       jobTitle: application.job.title,
       organizationName,
-      viewUrl: await mintApplicationLink(application.id, "view", VIEW_TOKEN_TTL_MS),
-      declineUrl: await mintApplicationLink(application.id, "decline", DECLINE_TOKEN_TTL_MS),
+      viewUrl,
+      declineUrl,
     }
     const from = process.env.MAGIC_LINK_FROM ?? "HireFlow <onboarding@resend.dev>"
     const { error } = await resend.emails.send({

@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, isNull, sql } from "drizzle-orm"
+import { and, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm"
 import { db } from "../../db/index.js"
 import {
   applicationTable,
@@ -139,6 +139,12 @@ export type PublicApplyResult =
       // confirm email failed to deliver (an undeliverable raw link must
       // not survive as a silently claimable row).
       applicationId?: string
+      // TRUE when THIS browser holds a candidate session that owns the
+      // application — i.e. it already proved the email address. Only then
+      // may the client offer "view / edit" and "cancel" for it: without
+      // a session those routes answer 401, and minting a session here
+      // would hand a stranger every application of that email address.
+      canManage: boolean
     }
   | {
       outcome: "pending_refreshed"
@@ -156,6 +162,8 @@ export type PublicApplyResult =
       resendCooldownSeconds?: number
       // Internal, never serialized — see the created arm.
       applicationId?: string
+      // See the created arm.
+      canManage: boolean
     }
   | {
       outcome: "restarted"
@@ -168,12 +176,20 @@ export type PublicApplyResult =
       resendCooldownSeconds?: number
       // Internal, never serialized — see the created arm.
       applicationId?: string
+      // See the created arm.
+      canManage: boolean
     }
   | {
       outcome: "already_confirmed"
       status: "confirmed"
       jobTitle: string
       organizationName: string
+      // Which application the pair points at — lets the panel link into
+      // the session-authed review page when canManage says this browser
+      // may.
+      applicationId: string
+      // See the created arm.
+      canManage: boolean
     }
   | {
       outcome: "declined"
@@ -318,10 +334,17 @@ export async function applyToPublicJob(
         status,
         jobTitle: job.title,
         organizationName: job.organizationName,
+        // Internal, never serialized (the route builds its response from
+        // explicit fields). Always attached — not only when a confirm
+        // token exists — so the trusted-browser RECEIPT can mint the
+        // view/cancel links too; that path has no other email.
+        applicationId: application.id,
+        // The trusted path IS the session path: this browser already
+        // proved the email, so it may view / edit / cancel the row.
+        canManage: trusted,
         ...(confirmToken
           ? {
               confirmToken,
-              applicationId: application.id,
               // A mint just happened → the full resend window starts now.
               resendCooldownSeconds: Math.ceil(
                 CONFIRM_RESEND_COOLDOWN_MS / 1000
@@ -385,7 +408,13 @@ export async function applyToPublicJob(
       case "confirmed":
         // No writes, no email — the candidate may resubmit freely here
         // without ever touching their verified application.
-        return { outcome: "already_confirmed", status: "confirmed", ...context }
+        return {
+          outcome: "already_confirmed",
+          status: "confirmed",
+          ...context,
+          applicationId: pair.id,
+          canManage: await isTrustedBrowser(sessionCookieToken, candidate.id),
+        }
 
       case "declined":
         // Explicit opt-out stays locked; admin re-link is the unlock.
@@ -412,6 +441,7 @@ export async function applyToPublicJob(
           jobTitle: job.title,
           organizationName: job.organizationName,
           applicationId: pair.id,
+          canManage: await isTrustedBrowser(sessionCookieToken, candidate.id),
           confirmToken,
           // An expired link is outside any cooldown window by
           // definition — this mint starts a fresh one.
@@ -441,7 +471,14 @@ export async function applyToPublicJob(
             .update(candidateTable)
             .set({ hasConfirmedApplication: true, name: input.name, phone: input.phone })
             .where(eq(candidateTable.id, candidate.id))
-          return { outcome: "already_confirmed", status: "confirmed", ...context }
+          // Upgraded BY a trusted session — this browser owns the row.
+          return {
+            outcome: "already_confirmed",
+            status: "confirmed",
+            ...context,
+            applicationId: pair.id,
+            canManage: true,
+          }
         }
 
         const snapshotChanged =
@@ -507,6 +544,11 @@ export async function applyToPublicJob(
               jobTitle: job.title,
               organizationName: job.organizationName,
               resendCooldownSeconds: Math.ceil(cooldownRemaining / 1000),
+              applicationId: pair.id,
+              canManage: await isTrustedBrowser(
+                sessionCookieToken,
+                candidate.id
+              ),
             }
           }
           // Window over, link still usable — mintConfirmToken replaces
@@ -522,6 +564,7 @@ export async function applyToPublicJob(
           jobTitle: job.title,
           organizationName: job.organizationName,
           applicationId: pair.id,
+          canManage: await isTrustedBrowser(sessionCookieToken, candidate.id),
           confirmToken,
           resendCooldownSeconds: Math.ceil(
             CONFIRM_RESEND_COOLDOWN_MS / 1000
@@ -880,6 +923,9 @@ export type ConfirmApplicationResult =
   | {
     state: "ok"
     sessionToken: string
+    // The confirmed application — lets the success screen link straight
+    // into the session-authed review page (no emailed token needed).
+    applicationId: string
     jobTitle: string
     organizationName: string
     applicantName: string
@@ -1004,6 +1050,7 @@ export async function confirmApplication(
     return {
       state: "ok",
       sessionToken,
+      applicationId: linkRow.application.id,
       jobTitle: linkRow.jobTitle,
       organizationName: linkRow.organizationName,
       applicantName: linkRow.application.applicantName,
@@ -1016,6 +1063,10 @@ export async function confirmApplication(
 export type ViewedApplication = {
   id: string
   status: (typeof applicationTable.status.enumValues)[number]
+  // Verification state of THIS application: `pending` until the
+  // candidate confirms it, `confirmed` after. `declined` / `expired`
+  // never reach this payload — those are refused earlier (409 / 410).
+  confirmationStatus: (typeof applicationTable.confirmationStatus.enumValues)[number]
   // When the application was created (candidate-visible "applied on").
   appliedAt: string
   name: string
@@ -1024,6 +1075,11 @@ export type ViewedApplication = {
   notes: string | null
   jobTitle: string
   organizationName: string
+  // The job's public slug — the `/jobs/:slug` address of the posting.
+  // The candidate needs it to re-apply after an expired application: the
+  // review page has no other route back into the flow, and the job page
+  // is what restarts the row (public.service.ts "restarted" outcome).
+  jobPublicSlug: string | null
 }
 
 // ---------------------------------------------------------------
@@ -1052,7 +1108,19 @@ export type ViewedApplication = {
 // ---------------------------------------------------------------
 export type CreateCandidateSessionResult =
   | { state: "ok"; sessionToken: string; applicationId: string }
-  | { state: "expired" | "not_found" }
+  | { state: "expired" }
+  | { state: "not_found" }
+  // The view LINK is live, but the application it points at was swept by
+  // the expiry job: the candidate never confirmed it, so it never entered
+  // the pipeline. Distinct from a dead link — the link works, their
+  // application simply lapsed — so the client can say what really
+  // happened instead of "this link isn't working anymore".
+  | {
+      state: "application_expired"
+      jobPublicSlug: string | null
+      organizationName: string
+      jobTitle: string
+    }
 
 export async function createCandidateSession(
   token: string,
@@ -1072,7 +1140,14 @@ export async function createCandidateSession(
     // not_found. Read-only up to and including expiry.
     async function resolveViewToken(): Promise<
       | { state: "ok"; applicationId: string; candidateId: string }
-      | { state: "not_found" | "expired" }
+      | { state: "not_found" }
+      | { state: "expired" }
+      | {
+          state: "application_expired"
+          jobPublicSlug: string | null
+          organizationName: string
+          jobTitle: string
+        }
     > {
       const [linkRow] = await tx
         .select({
@@ -1080,11 +1155,20 @@ export async function createCandidateSession(
           purpose: applicationTokenTable.purpose,
           expiresAt: applicationTokenTable.expiresAt,
           candidateId: applicationTable.candidateId,
+          confirmationStatus: applicationTable.confirmationStatus,
+          jobPublicSlug: jobTable.publicSlug,
+          jobTitle: jobTable.title,
+          organizationName: organizationTable.name,
         })
         .from(applicationTokenTable)
         .innerJoin(
           applicationTable,
           eq(applicationTokenTable.applicationId, applicationTable.id)
+        )
+        .innerJoin(jobTable, eq(applicationTable.jobId, jobTable.id))
+        .innerJoin(
+          organizationTable,
+          eq(jobTable.organizationId, organizationTable.id)
         )
         .where(
           and(
@@ -1102,6 +1186,20 @@ export async function createCandidateSession(
       }
       if (new Date(linkRow.expiresAt).getTime() <= Date.now()) {
         return { state: "expired" }
+      }
+      // The LINK is fine, but the application it points at was swept by
+      // the expiry job — the candidate never confirmed it, so it never
+      // entered the pipeline. Minting a session here would hand them a
+      // door into a dead application (and a 90-day cookie into the
+      // bargain), so refuse: the client explains what happened and
+      // offers the way back — re-apply from the job page.
+      if (linkRow.confirmationStatus === "expired") {
+        return {
+          state: "application_expired",
+          jobPublicSlug: linkRow.jobPublicSlug,
+          organizationName: linkRow.organizationName,
+          jobTitle: linkRow.jobTitle,
+        }
       }
       return {
         state: "ok",
@@ -1168,7 +1266,9 @@ export async function createCandidateSession(
 
     const credentials = await resolveViewToken()
     if (credentials.state !== "ok") {
-      return { state: credentials.state }
+      // The application-expired case carries the job it belonged to, so
+      // the client can offer "apply again" on the right posting.
+      return credentials
     }
 
     const cookieToken = await slideOrMintCandidateSession(
@@ -1197,6 +1297,12 @@ export type GetOwnApplicationResult =
   // The candidate withdrew via their emailed decline link: their live
   // session no longer reaches the (now org-hidden) application.
   | { state: "declined" }
+  // Swept by the expiry job: the confirmation window lapsed before the
+  // candidate confirmed, so the application never entered the pipeline.
+  // A leftover session may not read it either — the row is out of the
+  // org's views, and the candidate's way back is to re-apply from the
+  // job page (which restarts the same row).
+  | { state: "expired"; jobPublicSlug: string | null; organizationName: string; jobTitle: string }
 
 export async function getOwnApplication(
   sessionCookieToken: string,
@@ -1226,6 +1332,7 @@ export async function getOwnApplication(
       notes: applicationTable.notes,
       jobTitle: jobTable.title,
       organizationName: organizationTable.name,
+      jobPublicSlug: jobTable.publicSlug,
     })
     .from(applicationTable)
     .innerJoin(jobTable, eq(applicationTable.jobId, jobTable.id))
@@ -1248,12 +1355,25 @@ export async function getOwnApplication(
   if (application.confirmationStatus === "declined") {
     return { state: "declined" }
   }
+  // Swept by the expiry job: same reasoning as `declined`, one step
+  // earlier. The candidate never confirmed it, so the org never saw it;
+  // the session must not keep handing them a live view of a dead
+  // application (the page would read "confirmed" and lie).
+  if (application.confirmationStatus === "expired") {
+    return {
+      state: "expired",
+      jobPublicSlug: application.jobPublicSlug,
+      organizationName: application.organizationName,
+      jobTitle: application.jobTitle,
+    }
+  }
 
   return {
     state: "ok",
     application: {
       id: application.id,
       status: application.status,
+      confirmationStatus: application.confirmationStatus,
       appliedAt: new Date(application.createdAt).toISOString(),
       name: application.applicantName,
       phone: application.applicantPhone,
@@ -1261,6 +1381,7 @@ export async function getOwnApplication(
       notes: application.notes,
       jobTitle: application.jobTitle,
       organizationName: application.organizationName,
+      jobPublicSlug: application.jobPublicSlug,
     },
   }
 }
@@ -1275,13 +1396,24 @@ export async function getOwnApplication(
 // after). Pipeline stage is admin-owned and not editable here.
 // ---------------------------------------------------------------
 export type UpdateOwnApplicationResult =
-  | { state: "ok"; application: Omit<ViewedApplication, "jobTitle" | "organizationName"> }
+  | {
+      state: "ok"
+      application: Omit<
+        ViewedApplication,
+        "jobTitle" | "organizationName" | "jobPublicSlug"
+      >
+    }
   | { state: "session_invalid" }
   | { state: "forbidden" }
   // Withdrawn via the emailed decline link: edits are refused even for
   // a leftover live session — a declined row is frozen, otherwise quiet
   // edits would resurface if an admin re-linked the candidate later.
   | { state: "declined" }
+  // Swept by the expiry job: frozen for the same reason. An expired row
+  // never entered the pipeline, and a quiet edit on it would resurface
+  // the moment an admin re-linked the candidate — a stale snapshot
+  // pretending to be the candidate's latest word.
+  | { state: "expired"; jobPublicSlug: string | null; jobTitle: string | null; organizationName: string | null }
 
 export async function updateOwnApplication(
   sessionCookieToken: string,
@@ -1323,6 +1455,11 @@ export async function updateOwnApplication(
     if (application.confirmationStatus === "declined") {
       return { state: "declined" }
     }
+    // Swept by the expiry job: frozen for the same reason — the row is
+    // out of every pipeline view, so edits on it are edits on a ghost.
+    if (application.confirmationStatus === "expired") {
+      return { state: "expired", ...(await jobContextFor(tx, application.id)) }
+    }
 
     const [updated] = await tx
       .update(applicationTable)
@@ -1359,6 +1496,7 @@ export async function updateOwnApplication(
       application: {
         id: updated.id,
         status: updated.status,
+        confirmationStatus: updated.confirmationStatus,
         appliedAt: new Date(updated.createdAt).toISOString(),
         name: updated.applicantName,
         phone: updated.applicantPhone,
@@ -1367,6 +1505,336 @@ export async function updateOwnApplication(
       },
     }
   })
+}
+
+// ---------------------------------------------------------------
+// POST /applications/:applicationId/confirm — session-authed confirm.
+//
+// The candidate already holds a candidate session (minted from the
+// emailed view link, or from the confirm link), and a session IS proof
+// of inbox access — the same level the emailed confirm token carries.
+// So the review page can submit a still-pending application without
+// sending the candidate back to their inbox.
+//
+// Deliberately mints NO confirm token: `mintConfirmToken` invalidates
+// live confirm rows before inserting, so minting here would kill the
+// link still sitting in the candidate's email. The emailed token stays
+// valid and stays idempotent — clicking it after an inline confirm
+// answers 200 and re-syncs the profile from the same snapshot.
+//
+// Only `pending` -> `confirmed` moves. `confirmed` is a no-op (the
+// review page may call this twice), `declined` is refused (frozen
+// row), `expired` is refused (a swept application is not resurrected —
+// the candidate applies again, which restarts the row).
+// ---------------------------------------------------------------
+export type ConfirmOwnApplicationResult =
+  | { state: "ok"; application: ViewedApplication }
+  | { state: "session_invalid" }
+  | { state: "forbidden" }
+  | { state: "declined" }
+  | { state: "expired"; jobPublicSlug: string | null; jobTitle: string | null; organizationName: string | null }
+
+export async function confirmOwnApplication(
+  sessionCookieToken: string,
+  applicationId: string
+): Promise<ConfirmOwnApplicationResult> {
+  return db.transaction(async (tx) => {
+    const [session] = await tx
+      .select({ candidateId: candidateSessionTable.candidateId })
+      .from(candidateSessionTable)
+      .where(
+        and(
+          eq(candidateSessionTable.tokenHash, hashToken(sessionCookieToken)),
+          gt(candidateSessionTable.expiresAt, new Date().toISOString())
+        )
+      )
+      .limit(1)
+    if (!session) return { state: "session_invalid" }
+
+    // Lock the row first (same pattern as updateOwnApplication) so a
+    // concurrent email-confirm and this inline confirm serialize instead
+    // of interleaving writes on the same application.
+    const [application] = await tx
+      .select()
+      .from(applicationTable)
+      .where(
+        and(
+          eq(applicationTable.id, applicationId),
+          eq(applicationTable.candidateId, session.candidateId)
+        )
+      )
+      .limit(1)
+      .for("update")
+    if (!application) return { state: "forbidden" }
+
+    // Withdrawn via the emailed decline link: frozen, never confirmed.
+    if (application.confirmationStatus === "declined") {
+      return { state: "declined" }
+    }
+    // Swept by the expiry job: dead rows stay dead. Recovery is a new
+    // application (the apply flow recycles an expired pair back to
+    // pending), never a late confirm.
+    if (application.confirmationStatus === "expired") {
+      return { state: "expired", ...(await jobContextFor(tx, application.id)) }
+    }
+
+    if (application.confirmationStatus === "pending") {
+      const confirmedAt = new Date().toISOString()
+      await tx
+        .update(applicationTable)
+        .set({ confirmationStatus: "confirmed", confirmedAt })
+        .where(eq(applicationTable.id, applicationId))
+
+      // Same profile-sync rule as confirmApplication: this submission's
+      // snapshot is the authoritative statement about the candidate, so
+      // it wins over older edits. Lock the candidate row so a concurrent
+      // admin edit serializes instead of interleaving.
+      await tx
+        .select({ id: candidateTable.id })
+        .from(candidateTable)
+        .where(eq(candidateTable.id, session.candidateId))
+        .limit(1)
+        .for("update")
+
+      await tx
+        .update(candidateTable)
+        .set({
+          hasConfirmedApplication: true,
+          name: application.applicantName,
+          phone: application.applicantPhone,
+        })
+        .where(eq(candidateTable.id, session.candidateId))
+    }
+
+    // Read the settled row back with its job/org for the payload.
+    const [row] = await tx
+      .select({
+        id: applicationTable.id,
+        status: applicationTable.status,
+        confirmationStatus: applicationTable.confirmationStatus,
+        createdAt: applicationTable.createdAt,
+        applicantName: applicationTable.applicantName,
+        applicantPhone: applicationTable.applicantPhone,
+        resume: applicationTable.resume,
+        notes: applicationTable.notes,
+        jobTitle: jobTable.title,
+        organizationName: organizationTable.name,
+        jobPublicSlug: jobTable.publicSlug,
+      })
+      .from(applicationTable)
+      .innerJoin(jobTable, eq(applicationTable.jobId, jobTable.id))
+      .innerJoin(
+        organizationTable,
+        eq(jobTable.organizationId, organizationTable.id)
+      )
+      .where(eq(applicationTable.id, applicationId))
+      .limit(1)
+
+    if (!row) return { state: "forbidden" }
+
+    return {
+      state: "ok",
+      application: {
+        id: row.id,
+        status: row.status,
+        confirmationStatus: row.confirmationStatus,
+        appliedAt: new Date(row.createdAt).toISOString(),
+        name: row.applicantName,
+        phone: row.applicantPhone,
+        resume: row.resume,
+        notes: row.notes,
+        jobTitle: row.jobTitle,
+        organizationName: row.organizationName,
+        jobPublicSlug: row.jobPublicSlug,
+      },
+    }
+  })
+}
+
+// ---------------------------------------------------------------
+// POST /applications/:applicationId/decline — the session-authed
+// withdrawal. The candidate sitting on their own review page holds a
+// session (minted from the emailed view link), and a session IS proof
+// of inbox access — the same level the emailed decline token carries.
+// So they can withdraw without digging the email out again.
+//
+// Same endpoint family as the token decline below, minus the token:
+// no raw credential in the URL, no anonymous clicker. The row freezes,
+// every emailed link for the pair dies, and the candidate's leftover
+// session is refused from then on.
+// ---------------------------------------------------------------
+export type DeclineOwnApplicationResult =
+  | { state: "ok" }
+  | { state: "session_invalid" }
+  | { state: "forbidden" }
+  // Already withdrawn: the same settled outcome the GET/PATCH gate
+  // answers with, so the client renders one withdrawn panel.
+  | { state: "declined" }
+  // Swept by the expiry job: a dead row is not resurrected, and it is
+  // not in the pipeline either — nothing to withdraw.
+  | { state: "expired"; jobPublicSlug: string | null; jobTitle: string | null; organizationName: string | null }
+
+export async function declineOwnApplication(
+  sessionCookieToken: string,
+  applicationId: string
+): Promise<DeclineOwnApplicationResult> {
+  return db.transaction(async (tx) => {
+    const [session] = await tx
+      .select({ candidateId: candidateSessionTable.candidateId })
+      .from(candidateSessionTable)
+      .where(
+        and(
+          eq(candidateSessionTable.tokenHash, hashToken(sessionCookieToken)),
+          gt(candidateSessionTable.expiresAt, new Date().toISOString())
+        )
+      )
+      .limit(1)
+    if (!session) return { state: "session_invalid" }
+
+    // Lock the row so a concurrent decline (here or via the emailed
+    // link) serializes instead of interleaving writes on the pair.
+    const [application] = await tx
+      .select()
+      .from(applicationTable)
+      .where(
+        and(
+          eq(applicationTable.id, applicationId),
+          eq(applicationTable.candidateId, session.candidateId)
+        )
+      )
+      .limit(1)
+      .for("update")
+    if (!application) return { state: "forbidden" }
+
+    if (application.confirmationStatus === "declined") {
+      return { state: "declined" }
+    }
+    if (application.confirmationStatus === "expired") {
+      return { state: "expired", ...(await jobContextFor(tx, application.id)) }
+    }
+
+    await withdrawApplication(
+      tx,
+      application,
+      application.confirmationStatus === "confirmed"
+    )
+
+    return { state: "ok" }
+  })
+}
+
+// The transaction handle, derived from db.transaction's callback type —
+// the shared withdraw helper below needs to run inside whichever
+// transaction opened it.
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
+
+// The posting an application belongs to: the job's public slug, its
+// title and the org that owns it.
+//
+// Every "this application expired" answer carries it, so the client can
+// say WHICH application expired and offer the way back ("apply again" on
+// that exact job). The session-authenticated endpoints could get away
+// without it — the client already holds the loaded application — but an
+// error body that says "expired" without naming the posting is a poor
+// contract, and two sources of truth for the same fact is one too many.
+async function jobContextFor(
+  tx: Tx,
+  applicationId: string
+): Promise<{
+  jobPublicSlug: string | null
+  jobTitle: string | null
+  organizationName: string | null
+}> {
+  const [row] = await tx
+    .select({
+      jobPublicSlug: jobTable.publicSlug,
+      jobTitle: jobTable.title,
+      organizationName: organizationTable.name,
+    })
+    .from(applicationTable)
+    .innerJoin(jobTable, eq(applicationTable.jobId, jobTable.id))
+    .innerJoin(
+      organizationTable,
+      eq(jobTable.organizationId, organizationTable.id)
+    )
+    .where(eq(applicationTable.id, applicationId))
+    .limit(1)
+
+  return {
+    jobPublicSlug: row?.jobPublicSlug ?? null,
+    jobTitle: row?.jobTitle ?? null,
+    organizationName: row?.organizationName ?? null,
+  }
+}
+
+// The withdraw tail shared by BOTH decline paths (emailed token and
+// session): flip the row to `declined`, kill every live emailed link for
+// the pair, and recompute the Verified badge.
+//
+// "Withdrawal ends all emailed access for the pair": the sibling VIEW
+// link dies with the decline claim (the rotation invariant guarantees
+// at most one live view link exists). Both layers covered — the usedAt
+// kills the token at the exchange resolver's check, and the declined
+// gate refuses the candidate's leftover live session on GET/PATCH.
+//
+// The badge recompute runs for CONFIRMED withdrawals only: a pending
+// row never lit the flag (only confirmApplication and the admin
+// create/promote paths set it), so cancelling one cannot change the
+// count of confirmed applications left. Same confirmed-only rule as
+// deleteApplication.
+async function withdrawApplication(
+  tx: Tx,
+  application: {
+    id: string
+    candidateId: string
+    confirmationStatus: string
+  },
+  wasConfirmed: boolean
+) {
+  await tx
+    .update(applicationTable)
+    .set({ confirmationStatus: "declined" })
+    .where(eq(applicationTable.id, application.id))
+
+  await tx
+    .update(applicationTokenTable)
+    .set({ usedAt: new Date().toISOString() })
+    .where(
+      and(
+        eq(applicationTokenTable.applicationId, application.id),
+        inArray(applicationTokenTable.purpose, ["view", "decline"]),
+        isNull(applicationTokenTable.usedAt)
+      )
+    )
+
+  if (!wasConfirmed) return
+
+  const [candidateRow] = await tx
+    .select()
+    .from(candidateTable)
+    .where(eq(candidateTable.id, application.candidateId))
+    .limit(1)
+    .for("update")
+
+  if (!candidateRow) return
+
+  const [remaining] = await tx
+    .select({ id: applicationTable.id })
+    .from(applicationTable)
+    .where(
+      and(
+        eq(applicationTable.candidateId, candidateRow.id),
+        eq(applicationTable.confirmationStatus, "confirmed")
+      )
+    )
+    .limit(1)
+
+  if (!remaining && candidateRow.hasConfirmedApplication) {
+    await tx
+      .update(candidateTable)
+      .set({ hasConfirmedApplication: false })
+      .where(eq(candidateTable.id, candidateRow.id))
+  }
 }
 
 // ---------------------------------------------------------------
@@ -1385,6 +1853,17 @@ export type DeclineApplicationResult =
     applicantName: string
   }
   | { state: "used" | "expired" | "not_found" }
+  // The row was swept by the expiry job: it never reached the org, so
+  // there is nothing to remove. Answering "ok" would tell the candidate
+  // their application was withdrawn when nothing changed — the honest
+  // answer is "it already expired", plus the job so the client can offer
+  // the way back.
+  | {
+      state: "application_expired"
+      jobPublicSlug: string | null
+      organizationName: string
+      jobTitle: string
+    }
 
 export async function declineApplication(
   token: string
@@ -1408,6 +1887,7 @@ export async function declineApplication(
           hasConfirmedApplication: candidateTable.hasConfirmedApplication,
         },
         jobTitle: jobTable.title,
+        jobPublicSlug: jobTable.publicSlug,
         organizationName: organizationTable.name,
       })
       .from(applicationTokenTable)
@@ -1449,62 +1929,46 @@ export async function declineApplication(
       .returning()
     if (!claimed) return { state: "used" }
 
-    // Withdrawal ends all emailed access for the pair: the sibling VIEW
-    // link dies with the decline claim (the rotation invariant guarantees
-    // at most one live view link exists). Both layers covered — this
-    // usedAt kills the token at the exchange resolver's usedAt check, and
-    // the declined gate refuses the candidate's leftover live session on
-    // GET/PATCH.
-    await tx
-      .update(applicationTokenTable)
-      .set({ usedAt })
-      .where(
-        and(
-          eq(applicationTokenTable.applicationId, linkRow.application.id),
-          eq(applicationTokenTable.purpose, "view"),
-          isNull(applicationTokenTable.usedAt)
-        )
-      )
-
-    // Only ever moves `confirmed` -> `declined`; any other state is left
-    // untouched (a deleted application cascades its token away, so `ok`
-    // here always had a live row).
-    if (linkRow.application.confirmationStatus === "confirmed") {
-      await tx
-        .update(applicationTable)
-        .set({ confirmationStatus: "declined" })
-        .where(eq(applicationTable.id, linkRow.application.id))
-
-      // Recompute the Verified badge while holding the candidate row:
-      // "Verified" means the candidate still has at least one CONFIRMED
-      // application — a declined (or pending) one must not keep it lit.
-      // Same confirmed-only rule as deleteApplication.
-      const [candidateRow] = await tx
-        .select()
-        .from(candidateTable)
-        .where(eq(candidateTable.id, linkRow.candidate.id))
-        .limit(1)
-        .for("update")
-
-      if (candidateRow) {
-        const [remaining] = await tx
-          .select({ id: applicationTable.id })
-          .from(applicationTable)
-          .where(
-            and(
-              eq(applicationTable.candidateId, candidateRow.id),
-              eq(applicationTable.confirmationStatus, "confirmed")
-            )
-          )
-          .limit(1)
-
-        if (!remaining && candidateRow.hasConfirmedApplication) {
-          await tx
-            .update(candidateTable)
-            .set({ hasConfirmedApplication: false })
-            .where(eq(candidateTable.id, candidateRow.id))
-        }
+    // Swept by the expiry job: the row never reached the org, so there is
+    // nothing to withdraw. The token still burns (single-use, as always),
+    // but the answer must not claim a withdrawal that never happened.
+    if (linkRow.application.confirmationStatus === "expired") {
+      return {
+        state: "application_expired",
+        jobPublicSlug: linkRow.jobPublicSlug,
+        organizationName: linkRow.organizationName,
+        jobTitle: linkRow.jobTitle,
       }
+    }
+
+    // `confirmed` -> `declined`: the admin-link email's withdrawal.
+    // `pending`   -> `declined`: the "Cancel my application" link in the
+    //   CONFIRM email, which arrives before the email check ever passes —
+    //   without this arm the token would burn, the candidate would be
+    //   told it worked, and the row would sit in the org's Unconfirmed
+    //   bucket forever. Cancelling is the same escape hatch either way:
+    //   the row stays (history), it just leaves every pipeline view.
+    // `expired` is left untouched (a sweeper owns that state — see the
+    // arm above), and a deleted application cascades its token away, so
+    // `ok` here always had a live row.
+    const wasConfirmed =
+      linkRow.application.confirmationStatus === "confirmed"
+    if (
+      wasConfirmed ||
+      linkRow.application.confirmationStatus === "pending"
+    ) {
+      // Shared tail: flip the row, kill every live emailed link for the
+      // pair (the VIEW sibling dies with the decline claim), recompute
+      // the Verified badge.
+      await withdrawApplication(
+        tx,
+        {
+          id: linkRow.application.id,
+          candidateId: linkRow.candidate.id,
+          confirmationStatus: linkRow.application.confirmationStatus,
+        },
+        wasConfirmed
+      )
     }
 
     return {

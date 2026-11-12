@@ -4,6 +4,7 @@ import {
   getCandidateConfirmEmailText,
 } from "../../lib/candidate-confirm-email.js"
 import type { CandidateConfirmEmailParams } from "../../lib/candidate-confirm-email.js"
+import { mintCandidateLinks } from "../application/application.notify.js"
 import { discardUnclaimedConfirmToken } from "./public.service.js"
 import type { PublicApplyResult } from "./public.service.js"
 
@@ -24,7 +25,14 @@ type ConfirmEmailCandidate = { name: string; email: string }
 // cleanly, so undelivered mints can be discarded by the caller.
 export async function sendConfirmEmail(
   candidate: ConfirmEmailCandidate,
-  ctx: { jobTitle: string; organizationName: string; rawToken: string }
+  ctx: {
+    jobTitle: string
+    organizationName: string
+    rawToken: string
+    // Lets the same email carry the view/edit + cancel links minted for
+    // this application (one email, three links). Absent = confirm-only.
+    applicationId?: string
+  }
 ): Promise<boolean> {
   const params: CandidateConfirmEmailParams = {
     candidateName: candidate.name,
@@ -38,6 +46,16 @@ export async function sendConfirmEmail(
     return false
   }
   try {
+    // Mint the candidate links BEFORE sending, so the email that leaves
+    // is the one whose links work (rotation: newest email wins). Guarded
+    // on applicationId and deliberately AFTER the resend check — a
+    // missing key must not leave dead token rows behind. A failed mint
+    // just drops that link from this email; it never fails the send.
+    if (ctx.applicationId) {
+      const links = await mintCandidateLinks(ctx.applicationId)
+      params.viewUrl = links.viewUrl
+      params.declineUrl = links.declineUrl
+    }
     const from =
       process.env.MAGIC_LINK_FROM ?? "HireFlow <onboarding@resend.dev>"
     const { error } = await resend.emails.send({
@@ -65,7 +83,9 @@ export async function sendConfirmEmail(
 // candidate can re-ask immediately instead of being told an email went
 // out when it did not.
 //   created + pending   -> confirmation link (24h contract from public.service.ts)
-//   created + confirmed -> plain receipt, no link, no action
+//   created + confirmed -> receipt + view/cancel links (no confirm token
+//                          exists, and the row is already confirmed, so
+//                          both links work immediately)
 //   pending_refreshed / restarted -> confirm link iff a token was minted
 //                          (in-window silent reuse carries none and stays
 //                          silent — the live link IS the email in flight)
@@ -89,10 +109,19 @@ export async function notifyPublicApplication(
     return { emailSent: true }
   }
   // Receipt only for the trusted-browser creation (no token exists to
-  // confirm with). Every remaining arm here minted a token.
+  // confirm with). It still mints view/cancel links: a trusted apply
+  // gets NO other email, and the row is already `confirmed` there, so
+  // every link works immediately. Every remaining arm here minted a token.
   if (outcome.outcome === "created" && !outcome.confirmToken) {
     if (!resend) return { emailSent: true }
     try {
+      let viewUrl: string | undefined
+      let declineUrl: string | undefined
+      if (outcome.applicationId) {
+        const links = await mintCandidateLinks(outcome.applicationId)
+        viewUrl = links.viewUrl
+        declineUrl = links.declineUrl
+      }
       const from =
         process.env.MAGIC_LINK_FROM ?? "HireFlow <onboarding@resend.dev>"
       const subject = `We received your application for ${outcome.jobTitle}`
@@ -100,6 +129,8 @@ export async function notifyPublicApplication(
         candidateName: candidate.name,
         jobTitle: outcome.jobTitle,
         organizationName: outcome.organizationName,
+        viewUrl,
+        declineUrl,
       }
       const { error } = await resend.emails.send({
         from,
@@ -112,7 +143,10 @@ export async function notifyPublicApplication(
     } catch (err) {
       console.error("[public] apply email failed:", err)
     }
-    // Nothing was minted, so a delivery failure here blocks nothing.
+    // No confirm token exists to discard here, so a delivery failure
+    // blocks nothing. The view/cancel raws minted above only ever lived
+    // inside this failed email — nobody can claim them, and the next
+    // send's mint rotates them away.
     return { emailSent: true }
   }
 
@@ -122,6 +156,7 @@ export async function notifyPublicApplication(
       jobTitle: outcome.jobTitle,
       organizationName: outcome.organizationName,
       rawToken: outcome.confirmToken,
+      applicationId: outcome.applicationId,
     })
   }
 
@@ -129,7 +164,8 @@ export async function notifyPublicApplication(
     // The raw link exists ONLY inside that failed email, so this confirm
     // row is dead weight: discard it while it's still unclaimed so no
     // silently-claimable row lingers and the next mint reflects a real
-    // (re)send instead of an undelivered one.
+    // (re)send instead of an undelivered one. (View/cancel rows minted in
+    // the same send need no discard — their raws died with the email too.)
     try {
       await discardUnclaimedConfirmToken(
         outcome.applicationId,
