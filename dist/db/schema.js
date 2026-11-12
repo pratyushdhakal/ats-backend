@@ -20,6 +20,7 @@ export const confirmationStatusEnum = pgEnum("confirmation_status", [
     "declined",
     "expired",
 ]);
+export const applicationTokenPurposeEnum = pgEnum("application_token_purpose", ["confirm", "view", "decline"]);
 export const organizationTable = pgTable("organization", {
     id: uuid("id").primaryKey().defaultRandom(),
     name: varchar("name", { length: 150 }).notNull(),
@@ -59,7 +60,12 @@ export const jobTable = pgTable("job", {
     workType: workTypeEnum("work_type").notNull().default("onsite"),
     location: varchar("location", { length: 255 }),
     maxCapacity: integer("max_capacity"),
-    publicSlug: varchar("public_slug", { length: 128 }).unique(),
+    // NOT NULL: every job is created with a public slug (job.service.ts
+    // derives one from the title + id and never rotates it), and the
+    // public job page is addressed by it. A job without one would be
+    // unreachable at /jobs/:slug — which is exactly the link the
+    // candidate needs when an expired application has to be re-applied.
+    publicSlug: varchar("public_slug", { length: 128 }).unique().notNull(),
     isPublic: boolean("is_public").notNull().default(true),
     createdAt: timestamp("created_at", { mode: "string", withTimezone: true })
         .notNull()
@@ -155,12 +161,18 @@ export const candidateSessionTable = pgTable("candidate_session", {
     index("candidate_session_expires_at_idx").on(table.expiresAt),
 ]);
 // ---------------------------------------------------------------
-// APPLICATION_TOKEN — one-time emailed-link tokens.
-// purpose: 'confirm' | 'view' | 'decline' (zod-validated in the services,
-// not a pg enum, so extending is cheap). usedAt null until clicked;
-// hash lookup + expiry + usedAt make confirm/decline single-use. 'view'
-// is reusable within its TTL (no usedAt claim) so the candidate can
-// return. TTL: confirm 24h, view/decline 7d (set by the minting sites).
+// APPLICATION_TOKEN — emailed-link tokens.
+// purpose: 'confirm' | 'view' | 'decline' (pg enum; extending it needs
+// a migration). usedAt null until clicked; hash lookup + expiry +
+// usedAt make confirm/decline single-use. 'view' is reusable within
+// its TTL — until the link-email mint ROTATES the live generation
+// (application.notify.ts: newest email wins, old hash overwritten in
+// place) or a decline claim SUPERSEDES the sibling view link (using
+// the decline link ends all emailed access for the pair, public.service).
+// The partial unique index below makes "at most one LIVE generation
+// per (application, purpose)" structural: confirm keeps its
+// mark-used-then-insert history; view/decline rotate in place.
+// TTL: confirm 24h, view/decline 7d (set by the minting sites).
 // ---------------------------------------------------------------
 export const applicationTokenTable = pgTable("application_token", {
     id: uuid("id").primaryKey().defaultRandom(),
@@ -168,7 +180,7 @@ export const applicationTokenTable = pgTable("application_token", {
         .notNull()
         .references(() => applicationTable.id, { onDelete: "cascade" }),
     tokenHash: text("token_hash").notNull(),
-    purpose: varchar("purpose", { length: 16 }).notNull(),
+    purpose: applicationTokenPurposeEnum("purpose").notNull(),
     expiresAt: timestamp("expires_at", { mode: "string", withTimezone: true })
         .notNull(),
     usedAt: timestamp("used_at", { mode: "string", withTimezone: true }),
@@ -177,6 +189,12 @@ export const applicationTokenTable = pgTable("application_token", {
         .defaultNow(),
 }, (table) => [
     uniqueIndex("application_token_hash_uq").on(table.tokenHash),
+    // One LIVE link per (application, purpose): the WHERE predicate keeps
+    // dead (usedAt) rows — including the confirm flow's historical ones —
+    // out of the index, so they never violate it.
+    uniqueIndex("application_token_unclaimed_pair_uq")
+        .on(table.applicationId, table.purpose)
+        .where(sql `used_at IS NULL`),
     index("application_token_app_idx").on(table.applicationId),
     index("application_token_expires_at_idx").on(table.expiresAt),
 ]);

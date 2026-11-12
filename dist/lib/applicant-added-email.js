@@ -27,7 +27,7 @@ export function getApplicantAddedEmailHtml(params) {
 </table>`
         : "";
     const decline = declineUrl
-        ? `<p style="font-size: 14px; line-height: 20px; color: #6b7280; margin: 16px 0 0;">Didn't apply for this? <a href="${declineUrl}" style="color: #dc2626;">Remove me from this job</a>.</p>`
+        ? `<p style="font-size: 14px; line-height: 20px; color: #6b7280; margin: 16px 0 0;">Didn't apply for this? <a href="${declineUrl}" style="color: #dc2626;">Cancel this application</a>.</p>`
         : "";
     return `<!DOCTYPE html>
 <html>
@@ -67,7 +67,7 @@ export function getApplicantAddedEmailText(params) {
     if (viewUrl)
         lines.push(viewUrl);
     if (declineUrl)
-        lines.push("", `Didn't apply for this? Remove yourself:`);
+        lines.push("", `Didn't apply for this? Cancel this application:`);
     if (declineUrl)
         lines.push(declineUrl);
     return lines.join("\n");

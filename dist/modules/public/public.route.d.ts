@@ -88,6 +88,8 @@ export declare const publicRoute: import("hono/hono-base").HonoBase<import("hono
                 jobTitle: string;
                 organizationName: string;
                 snapshotChanged: boolean;
+                applicationId: string | undefined;
+                canManage: boolean;
                 emailSent?: boolean | undefined;
                 resendCooldownSeconds?: number | undefined;
             };
@@ -112,6 +114,8 @@ export declare const publicRoute: import("hono/hono-base").HonoBase<import("hono
                 status: "confirmed" | "pending";
                 jobTitle: string;
                 organizationName: string;
+                applicationId: string | undefined;
+                canManage: boolean;
                 emailSent?: boolean | undefined;
                 resendCooldownSeconds?: number | undefined;
             };
@@ -136,6 +140,8 @@ export declare const publicRoute: import("hono/hono-base").HonoBase<import("hono
                 status: "confirmed";
                 jobTitle: string;
                 organizationName: string;
+                applicationId: string;
+                canManage: boolean;
             };
             outputFormat: "json";
             status: 200;
@@ -300,12 +306,121 @@ export declare const publicRoute: import("hono/hono-base").HonoBase<import("hono
                 jobTitle: string;
                 organizationName: string;
                 applicantName: string;
+                applicationId: string;
             };
             outputFormat: "json";
             status: 200;
             input: {
                 json: {
                     token: string;
+                };
+            };
+        };
+    };
+} & {
+    "/applications/:applicationId/confirm": {
+        $post: {
+            output: {
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
+            };
+            outputFormat: "json";
+            status: 400;
+            input: {
+                param: {
+                    applicationId: string;
+                };
+            };
+        } | {
+            output: {
+                outcome: "expired";
+                status: "expired";
+                message: string;
+                jobPublicSlug: string | null;
+                organizationName: string | null;
+                jobTitle: string | null;
+            };
+            outputFormat: "json";
+            status: 410;
+            input: {
+                param: {
+                    applicationId: string;
+                };
+            };
+        } | {
+            output: {
+                application: {
+                    id: string;
+                    status: (["applied", "screening", "interview", "offer", "hired", "rejected"])[number];
+                    confirmationStatus: (["pending", "confirmed", "declined", "expired"])[number];
+                    appliedAt: string;
+                    name: string;
+                    phone: string;
+                    resume: string | null;
+                    notes: string | null;
+                    jobTitle: string;
+                    organizationName: string;
+                    jobPublicSlug: string | null;
+                };
+            };
+            outputFormat: "json";
+            status: 200;
+            input: {
+                param: {
+                    applicationId: string;
+                };
+            };
+        };
+    };
+} & {
+    "/applications/:applicationId/decline": {
+        $post: {
+            output: {
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
+            };
+            outputFormat: "json";
+            status: 400;
+            input: {
+                param: {
+                    applicationId: string;
+                };
+            };
+        } | {
+            output: {
+                outcome: "expired";
+                status: "expired";
+                message: string;
+                jobPublicSlug: string | null;
+                organizationName: string | null;
+                jobTitle: string | null;
+            };
+            outputFormat: "json";
+            status: 410;
+            input: {
+                param: {
+                    applicationId: string;
+                };
+            };
+        } | {
+            output: {
+                cancelled: true;
+            };
+            outputFormat: "json";
+            status: 200;
+            input: {
+                param: {
+                    applicationId: string;
                 };
             };
         };
@@ -331,6 +446,22 @@ export declare const publicRoute: import("hono/hono-base").HonoBase<import("hono
             };
         } | {
             output: {
+                outcome: "expired";
+                status: "expired";
+                message: string;
+                jobPublicSlug: string | null;
+                organizationName: string | null;
+                jobTitle: string | null;
+            };
+            outputFormat: "json";
+            status: 410;
+            input: {
+                json: {
+                    token: string;
+                };
+            };
+        } | {
+            output: {
                 jobTitle: string;
                 organizationName: string;
                 applicantName: string;
@@ -345,7 +476,7 @@ export declare const publicRoute: import("hono/hono-base").HonoBase<import("hono
         };
     };
 } & {
-    "/applications/view": {
+    "/candidate-sessions": {
         $post: {
             output: {
                 message: string;
@@ -365,19 +496,26 @@ export declare const publicRoute: import("hono/hono-base").HonoBase<import("hono
             };
         } | {
             output: {
-                application: {
-                    id: string;
-                    status: (["applied", "screening", "interview", "offer", "hired", "rejected"])[number];
-                    name: string;
-                    phone: string;
-                    resume: string | null;
-                    notes: string | null;
-                    jobTitle: string;
-                    organizationName: string;
-                };
+                outcome: "expired";
+                status: "expired";
+                message: string;
+                jobPublicSlug: string | null;
+                organizationName: string | null;
+                jobTitle: string | null;
             };
             outputFormat: "json";
-            status: 200;
+            status: 410;
+            input: {
+                json: {
+                    token: string;
+                };
+            };
+        } | {
+            output: {
+                applicationId: string;
+            };
+            outputFormat: "json";
+            status: 201;
             input: {
                 json: {
                     token: string;
@@ -386,7 +524,67 @@ export declare const publicRoute: import("hono/hono-base").HonoBase<import("hono
         };
     };
 } & {
-    "/applications/mine/:applicationId": {
+    "/applications/:applicationId": {
+        $get: {
+            output: {
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
+            };
+            outputFormat: "json";
+            status: 400;
+            input: {
+                param: {
+                    applicationId: string;
+                };
+            };
+        } | {
+            output: {
+                outcome: "expired";
+                status: "expired";
+                message: string;
+                jobPublicSlug: string | null;
+                organizationName: string | null;
+                jobTitle: string | null;
+            };
+            outputFormat: "json";
+            status: 410;
+            input: {
+                param: {
+                    applicationId: string;
+                };
+            };
+        } | {
+            output: {
+                application: {
+                    id: string;
+                    status: (["applied", "screening", "interview", "offer", "hired", "rejected"])[number];
+                    confirmationStatus: (["pending", "confirmed", "declined", "expired"])[number];
+                    appliedAt: string;
+                    name: string;
+                    phone: string;
+                    resume: string | null;
+                    notes: string | null;
+                    jobTitle: string;
+                    organizationName: string;
+                    jobPublicSlug: string | null;
+                };
+            };
+            outputFormat: "json";
+            status: 200;
+            input: {
+                param: {
+                    applicationId: string;
+                };
+            };
+        };
+    };
+} & {
+    "/applications/:applicationId": {
         $patch: {
             output: {
                 message: string;
@@ -413,9 +611,34 @@ export declare const publicRoute: import("hono/hono-base").HonoBase<import("hono
             };
         } | {
             output: {
+                outcome: "expired";
+                status: "expired";
+                message: string;
+                jobPublicSlug: string | null;
+                organizationName: string | null;
+                jobTitle: string | null;
+            };
+            outputFormat: "json";
+            status: 410;
+            input: {
+                param: {
+                    applicationId: string;
+                };
+            } & {
+                json: {
+                    name?: string | undefined;
+                    phone?: string | undefined;
+                    resume?: string | null | undefined;
+                    notes?: string | null | undefined;
+                };
+            };
+        } | {
+            output: {
                 application: {
                     id: string;
                     status: (["applied", "screening", "interview", "offer", "hired", "rejected"])[number];
+                    confirmationStatus: (["pending", "confirmed", "declined", "expired"])[number];
+                    appliedAt: string;
                     name: string;
                     phone: string;
                     resume: string | null;
@@ -438,4 +661,4 @@ export declare const publicRoute: import("hono/hono-base").HonoBase<import("hono
             };
         };
     };
-}, "/", "/applications/mine/:applicationId">;
+}, "/", "/applications/:applicationId">;

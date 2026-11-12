@@ -21,6 +21,7 @@ export type PublicApplyResult = {
     confirmToken?: string;
     resendCooldownSeconds?: number;
     applicationId?: string;
+    canManage: boolean;
 } | {
     outcome: "pending_refreshed";
     status: "pending";
@@ -30,6 +31,7 @@ export type PublicApplyResult = {
     confirmToken?: string;
     resendCooldownSeconds?: number;
     applicationId?: string;
+    canManage: boolean;
 } | {
     outcome: "restarted";
     status: "pending";
@@ -38,11 +40,14 @@ export type PublicApplyResult = {
     confirmToken: string;
     resendCooldownSeconds?: number;
     applicationId?: string;
+    canManage: boolean;
 } | {
     outcome: "already_confirmed";
     status: "confirmed";
     jobTitle: string;
     organizationName: string;
+    applicationId: string;
+    canManage: boolean;
 } | {
     outcome: "declined";
     status: "declined";
@@ -110,6 +115,7 @@ export declare function discardUnclaimedConfirmToken(applicationId: string, rawT
 export type ConfirmApplicationResult = {
     state: "ok";
     sessionToken: string;
+    applicationId: string;
     jobTitle: string;
     organizationName: string;
     applicantName: string;
@@ -120,30 +126,94 @@ export declare function confirmApplication(token: string): Promise<ConfirmApplic
 export type ViewedApplication = {
     id: string;
     status: (typeof applicationTable.status.enumValues)[number];
+    confirmationStatus: (typeof applicationTable.confirmationStatus.enumValues)[number];
+    appliedAt: string;
     name: string;
     phone: string;
     resume: string | null;
     notes: string | null;
     jobTitle: string;
     organizationName: string;
+    jobPublicSlug: string | null;
 };
-export type ViewApplicationResult = {
+export type CreateCandidateSessionResult = {
     state: "ok";
     sessionToken: string;
-    application: ViewedApplication;
+    applicationId: string;
 } | {
-    state: "expired" | "not_found";
+    state: "expired";
+} | {
+    state: "not_found";
+} | {
+    state: "application_expired";
+    jobPublicSlug: string | null;
+    organizationName: string;
+    jobTitle: string;
 };
-export declare function viewApplication(token: string): Promise<ViewApplicationResult>;
-export type UpdateOwnApplicationResult = {
+export declare function createCandidateSession(token: string, sessionCookieToken?: string): Promise<CreateCandidateSessionResult>;
+export type GetOwnApplicationResult = {
     state: "ok";
-    application: Omit<ViewedApplication, "jobTitle" | "organizationName">;
+    application: ViewedApplication;
 } | {
     state: "session_invalid";
 } | {
     state: "forbidden";
+} | {
+    state: "declined";
+} | {
+    state: "expired";
+    jobPublicSlug: string | null;
+    organizationName: string;
+    jobTitle: string;
+};
+export declare function getOwnApplication(sessionCookieToken: string, applicationId: string): Promise<GetOwnApplicationResult>;
+export type UpdateOwnApplicationResult = {
+    state: "ok";
+    application: Omit<ViewedApplication, "jobTitle" | "organizationName" | "jobPublicSlug">;
+} | {
+    state: "session_invalid";
+} | {
+    state: "forbidden";
+} | {
+    state: "declined";
+} | {
+    state: "expired";
+    jobPublicSlug: string | null;
+    jobTitle: string | null;
+    organizationName: string | null;
 };
 export declare function updateOwnApplication(sessionCookieToken: string, applicationId: string, input: CandidateApplicationUpdateInput): Promise<UpdateOwnApplicationResult>;
+export type ConfirmOwnApplicationResult = {
+    state: "ok";
+    application: ViewedApplication;
+} | {
+    state: "session_invalid";
+} | {
+    state: "forbidden";
+} | {
+    state: "declined";
+} | {
+    state: "expired";
+    jobPublicSlug: string | null;
+    jobTitle: string | null;
+    organizationName: string | null;
+};
+export declare function confirmOwnApplication(sessionCookieToken: string, applicationId: string): Promise<ConfirmOwnApplicationResult>;
+export type DeclineOwnApplicationResult = {
+    state: "ok";
+} | {
+    state: "session_invalid";
+} | {
+    state: "forbidden";
+} | {
+    state: "declined";
+} | {
+    state: "expired";
+    jobPublicSlug: string | null;
+    jobTitle: string | null;
+    organizationName: string | null;
+};
+export declare function declineOwnApplication(sessionCookieToken: string, applicationId: string): Promise<DeclineOwnApplicationResult>;
 export type DeclineApplicationResult = {
     state: "ok";
     jobTitle: string;
@@ -151,5 +221,10 @@ export type DeclineApplicationResult = {
     applicantName: string;
 } | {
     state: "used" | "expired" | "not_found";
+} | {
+    state: "application_expired";
+    jobPublicSlug: string | null;
+    organizationName: string;
+    jobTitle: string;
 };
 export declare function declineApplication(token: string): Promise<DeclineApplicationResult>;

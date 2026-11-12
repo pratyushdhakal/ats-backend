@@ -25,6 +25,21 @@ export function getCandidateConfirmEmailHtml(params) {
 </tr>
 </table>`
         : "";
+    // Secondary row — plain text links, never a second colored button (one
+    // primary action per email, same rule as applicant-added-email.ts).
+    // "View or edit" is the reusable link into the review page; "Cancel" is
+    // the single-use cancel. Rendered only when at least one link was
+    // minted, so a confirm-only email keeps its single-CTA look.
+    const links = [];
+    if (params.viewUrl) {
+        links.push(`<a href="${escapeHtml(params.viewUrl)}" style="color: #4f46e5; text-decoration: none;">View or edit your application</a>`);
+    }
+    if (params.declineUrl) {
+        links.push(`<a href="${escapeHtml(params.declineUrl)}" style="color: #dc2626; text-decoration: none;">Cancel my application</a>`);
+    }
+    const secondary = links.length
+        ? `<p style="font-size: 14px; line-height: 22px; color: #6b7280; margin: 20px 0 0;">${links.join(`<span style="color: #d1d5db;"> &middot; </span>`)}</p>`
+        : "";
     return `<!DOCTYPE html>
 <html>
 <head>
@@ -43,6 +58,7 @@ export function getCandidateConfirmEmailHtml(params) {
 <p style="font-size: 24px; line-height: 32px; color: #1f2937; margin: 0 0 16px;">${heading}</p>
 <p style="font-size: 16px; line-height: 24px; color: #1f2937; margin: 0 0 16px;">${body}</p>
 ${button}
+${secondary}
 </td>
 </tr>
 </table>
@@ -54,8 +70,24 @@ ${button}
 }
 export function getCandidateConfirmEmailText(params) {
     const { candidateName, jobTitle, organizationName, confirmUrl } = params;
-    if (confirmUrl) {
-        return `Confirm your application for ${jobTitle}\n\nYou applied for ${jobTitle} at ${organizationName}. Confirm your email address below within 24 hours so the team can start reviewing your application:\n${confirmUrl}`;
+    const lines = confirmUrl
+        ? [
+            `Confirm your application for ${jobTitle}`,
+            "",
+            `You applied for ${jobTitle} at ${organizationName}. Confirm your email address below within 24 hours so the team can start reviewing your application:`,
+            confirmUrl,
+        ]
+        : [
+            `We received your application for ${jobTitle}`,
+            "",
+            `Hi ${candidateName}, your application for ${jobTitle} at ${organizationName} is in and already confirmed — since we recognized you, no email check was needed.`,
+        ];
+    // Same two links as the HTML version, plain text.
+    if (params.viewUrl) {
+        lines.push("", `View or edit your application: ${params.viewUrl}`);
     }
-    return `We received your application for ${jobTitle}\n\nHi ${candidateName}, your application for ${jobTitle} at ${organizationName} is in and already confirmed — since we recognized you, no email check was needed.`;
+    if (params.declineUrl) {
+        lines.push("", `Cancel my application: ${params.declineUrl}`);
+    }
+    return lines.join("\n");
 }

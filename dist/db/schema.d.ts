@@ -5,6 +5,7 @@ export declare const inviteStatusEnum: import("drizzle-orm/pg-core").PgEnum<["ac
 export declare const roleEnum: import("drizzle-orm/pg-core").PgEnum<["admin", "user"]>;
 export declare const sourceEnum: import("drizzle-orm/pg-core").PgEnum<["admin", "application", "import"]>;
 export declare const confirmationStatusEnum: import("drizzle-orm/pg-core").PgEnum<["pending", "confirmed", "declined", "expired"]>;
+export declare const applicationTokenPurposeEnum: import("drizzle-orm/pg-core").PgEnum<["confirm", "view", "decline"]>;
 export declare const organizationTable: import("drizzle-orm/pg-core").PgTableWithColumns<{
     name: "organization";
     schema: undefined;
@@ -378,7 +379,7 @@ export declare const jobTable: import("drizzle-orm/pg-core").PgTableWithColumns<
             columnType: "PgVarchar";
             data: string;
             driverParam: string;
-            notNull: false;
+            notNull: true;
             hasDefault: false;
             isPrimaryKey: false;
             isAutoincrement: false;
@@ -1027,21 +1028,19 @@ export declare const applicationTokenTable: import("drizzle-orm/pg-core").PgTabl
             name: "purpose";
             tableName: "application_token";
             dataType: "string";
-            columnType: "PgVarchar";
-            data: string;
+            columnType: "PgEnumColumn";
+            data: "confirm" | "decline" | "view";
             driverParam: string;
             notNull: true;
             hasDefault: false;
             isPrimaryKey: false;
             isAutoincrement: false;
             hasRuntimeDefault: false;
-            enumValues: [string, ...string[]];
+            enumValues: ["confirm", "view", "decline"];
             baseColumn: never;
             identity: undefined;
             generated: undefined;
-        }, {}, {
-            length: 16;
-        }>;
+        }, {}, {}>;
         expiresAt: import("drizzle-orm/pg-core").PgColumn<{
             name: "expires_at";
             tableName: "application_token";

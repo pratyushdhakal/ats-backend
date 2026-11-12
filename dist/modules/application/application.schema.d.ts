@@ -30,6 +30,7 @@ export declare const getApplicationsQuerySchema: z.ZodObject<{
         confirmed: "confirmed";
         declined: "declined";
         expired: "expired";
+        pending: "pending";
     }>>;
 }, z.core.$strip>;
 export type GetApplicationsQuery = z.infer<typeof getApplicationsQuerySchema>;

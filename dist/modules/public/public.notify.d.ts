@@ -7,6 +7,7 @@ export declare function sendConfirmEmail(candidate: ConfirmEmailCandidate, ctx: 
     jobTitle: string;
     organizationName: string;
     rawToken: string;
+    applicationId?: string;
 }): Promise<boolean>;
 export declare function notifyPublicApplication(outcome: PublicApplyResult, candidate: ConfirmEmailCandidate): Promise<{
     emailSent: boolean;

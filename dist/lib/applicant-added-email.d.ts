@@ -9,7 +9,7 @@ export type ApplicantAddedEmailParams = {
      */
     viewUrl?: string;
     /**
-     * Single-use "I didn't apply — remove me" link. Same best-effort rules.
+     * Single-use "I didn't apply — cancel this application" link. Same best-effort rules.
      */
     declineUrl?: string;
 };

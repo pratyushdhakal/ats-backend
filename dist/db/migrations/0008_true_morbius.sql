@@ -1,0 +1,1 @@
+ALTER TABLE "candidate" ALTER COLUMN "email" SET DATA TYPE text;

@@ -121,10 +121,12 @@ export async function createApplication(organizationId, input) {
 // Org-scoped list. Application has no organizationId of its own, so scope
 // via both parents (job + candidate must share the same org).
 // `confirmation` picks the bucket: "confirmed" (default) is the active
-// pipeline, "declined" shows applications the candidate removed via their
-// emailed link, "expired" shows pending public applies whose confirm link
-// died (flipped by the sweeper). Pending rows are never listed — they're
-// not part of the pipeline until confirmed.
+// pipeline, "pending" (shown as "Unconfirmed" in the UI) lists public
+// applies still awaiting the emailed confirm link, "declined" shows
+// applications the candidate removed via their emailed link, "expired"
+// shows pending public applies whose confirm link died (flipped by the
+// sweeper). Pending rows are opt-in only — they never appear in the default
+// Active view, since they're not part of the pipeline until confirmed.
 // Same minimal summary shape as createApplication.
 export async function getApplications(organizationId, filter) {
     const rows = await db

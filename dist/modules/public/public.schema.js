@@ -54,7 +54,9 @@ export const publicConfirmSchema = z.object({
 // endpoints can evolve independently without touching each other's contract.
 export const publicDeclineSchema = publicConfirmSchema;
 // View/edit links (admin-linked applications) carry the same token shape.
-export const publicViewSchema = publicConfirmSchema;
+// POSTed to /candidate-sessions to exchange the emailed token for a
+// session cookie; the token itself is never a URL/query parameter.
+export const publicCandidateSessionSchema = publicConfirmSchema;
 // ---------------------------------------------------------------
 // POST /jobs/:slug/apply/resend — "didn't get the link? send it again."
 // Body is only the email; each mint produces a FRESH single-use link

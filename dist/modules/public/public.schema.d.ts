@@ -16,7 +16,7 @@ export declare const publicConfirmSchema: z.ZodObject<{
 export declare const publicDeclineSchema: z.ZodObject<{
     token: z.ZodString;
 }, z.core.$strip>;
-export declare const publicViewSchema: z.ZodObject<{
+export declare const publicCandidateSessionSchema: z.ZodObject<{
     token: z.ZodString;
 }, z.core.$strip>;
 export declare const publicApplyResendSchema: z.ZodObject<{
