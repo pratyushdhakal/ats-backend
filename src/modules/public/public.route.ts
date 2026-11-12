@@ -71,10 +71,10 @@ import { notifyPublicApplication, sendConfirmEmail } from "./public.notify.js"
 //
 // The emailed view token is a credential, so opening the link POSTs it to
 // /candidate-sessions; the resulting httpOnly cookie authorizes the safe
-// GET, the PATCH, the confirm and the withdraw on the application
+// GET, the PATCH, the confirm and the cancel on the application
 // resource. The session proves inbox access — the same level the emailed
 // confirm token carries — so a candidate sitting on the review page can
-// submit or withdraw a still-pending application without going back to
+// submit or cancel a still-pending application without going back to
 // their email.
 //
 // The session cookie is the ONLY cross-request state: proven browsers hit
@@ -82,7 +82,7 @@ import { notifyPublicApplication, sendConfirmEmail } from "./public.notify.js"
 const NOT_FOUND_MESSAGE = "Job not found or no longer accepting applications"
 const ALREADY_APPLIED_MESSAGE = "You have already applied for this job"
 const DECLINED_APPLY_MESSAGE =
-  "You previously withdrew your application for this job"
+  "You previously cancelled your application for this job"
 const INVALID_LINK_MESSAGE =
   "This link is invalid, expired, or has already been used"
 // The VIEW exchange needs its own sentence: view tokens are REUSABLE
@@ -92,15 +92,15 @@ const INVALID_LINK_MESSAGE =
 // still collapse into ONE line (no tell which flavor fired); the word
 // "used" just doesn't belong to this door.
 const VIEW_LINK_INVALID_MESSAGE = "This link is invalid or has expired"
-const DECLINED_MESSAGE = "This application was declined"
-// GET/PATCH on a declined application: the candidate withdrew it via
+const DECLINED_MESSAGE = "This application was cancelled"
+// GET/PATCH on a declined application: the candidate cancelled it via
 // their emailed decline link, so their leftover active session may no
 // longer read or edit it. The dedicated 409 lets the UI render its
-// "you've withdrawn" panel instead of the dead-link one.
-const APPLICATION_DECLINED_MESSAGE = "You've withdrawn this application"
+// "you've cancelled" panel instead of the dead-link one.
+const APPLICATION_DECLINED_MESSAGE = "You've cancelled this application"
 // Swept by the expiry job: the confirmation window lapsed before the
 // candidate confirmed, so the application never entered the pipeline.
-// Distinct from a dead link and from a withdrawal — the link works, the
+// Distinct from a dead link and from a cancellation — the link works, the
 // application simply expired — so the body carries `outcome: "expired"`
 // and the job it belonged to, letting the UI explain the situation and
 // offer the way back (re-apply from the job page).
@@ -479,7 +479,7 @@ export const publicRoute = new Hono()
       if (result.state === "forbidden") {
         throw new HTTPException(404, { message: "Application not found" })
       }
-      // Withdrawn via the emailed decline link: frozen, never confirmed.
+      // Cancelled via the emailed decline link: frozen, never confirmed.
       if (result.state === "declined") {
         throw new HTTPException(409, {
           message: APPLICATION_DECLINED_MESSAGE,
@@ -519,8 +519,8 @@ export const publicRoute = new Hono()
       if (result.state === "forbidden") {
         throw new HTTPException(404, { message: "Application not found" })
       }
-      // Already withdrawn: the same settled outcome the GET/PATCH gate
-      // answers with, so the client renders one withdrawn panel.
+      // Already cancelled: the same settled outcome the GET/PATCH gate
+      // answers with, so the client renders one cancelled panel.
       if (result.state === "declined") {
         throw new HTTPException(409, {
           message: APPLICATION_DECLINED_MESSAGE,
@@ -538,7 +538,7 @@ export const publicRoute = new Hono()
         )
       }
 
-      return c.json({ withdrawn: true }, 200)
+      return c.json({ cancelled: true }, 200)
     }
   )
   .post(
@@ -554,7 +554,7 @@ export const publicRoute = new Hono()
       //
       // `application_expired` is the one case that is NOT a dead link:
       // the link worked, but the row was swept by the expiry job, so
-      // there was nothing to withdraw. Its own body, so the page can say
+      // there was nothing to cancel. Its own body, so the page can say
       // what actually happened instead of "your application was removed".
       if (result.state === "application_expired") {
         return c.json(
@@ -651,7 +651,7 @@ export const publicRoute = new Hono()
       if (result.state === "forbidden") {
         throw new HTTPException(404, { message: "Application not found" })
       }
-      // Withdrawn via the emailed decline link: the leftover session can
+      // Cancelled via the emailed decline link: the leftover session can
       // still authenticate, but the application is frozen and hidden.
       if (result.state === "declined") {
         throw new HTTPException(409, {
@@ -703,7 +703,7 @@ export const publicRoute = new Hono()
       if (result.state === "forbidden") {
         throw new HTTPException(404, { message: "Application not found" })
       }
-      // Withdrawn via the emailed decline link: frozen row — no edits
+      // Cancelled via the emailed decline link: frozen row — no edits
       // from the leftover session.
       if (result.state === "declined") {
         throw new HTTPException(409, {

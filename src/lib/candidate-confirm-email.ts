@@ -50,7 +50,7 @@ export function getCandidateConfirmEmailHtml(
   // Secondary row — plain text links, never a second colored button (one
   // primary action per email, same rule as applicant-added-email.ts).
   // "View or edit" is the reusable link into the review page; "Cancel" is
-  // the single-use withdraw. Rendered only when at least one link was
+  // the single-use cancel. Rendered only when at least one link was
   // minted, so a confirm-only email keeps its single-CTA look.
   const links: string[] = []
   if (params.viewUrl) {

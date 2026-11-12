@@ -89,7 +89,12 @@ export const jobTable = pgTable(
     workType: workTypeEnum("work_type").notNull().default("onsite"),
     location: varchar("location", { length: 255 }),
     maxCapacity: integer("max_capacity"),
-    publicSlug: varchar("public_slug", { length: 128 }).unique(),
+    // NOT NULL: every job is created with a public slug (job.service.ts
+    // derives one from the title + id and never rotates it), and the
+    // public job page is addressed by it. A job without one would be
+    // unreachable at /jobs/:slug — which is exactly the link the
+    // candidate needs when an expired application has to be re-applied.
+    publicSlug: varchar("public_slug", { length: 128 }).unique().notNull(),
     isPublic: boolean("is_public").notNull().default(true),
     createdAt: timestamp("created_at", { mode: "string", withTimezone: true })
       .notNull()

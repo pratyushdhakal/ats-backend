@@ -1349,7 +1349,7 @@ export async function getOwnApplication(
     .limit(1)
   if (!application) return { state: "forbidden" }
 
-  // Withdrawn ("I didn't apply"): the candidate keeps the session, but
+  // Cancelled ("I didn't apply"): the candidate keeps the session, but
   // the application left the org's pipeline and its emailed access died
   // with the decline claim — a leftover session may not read it either.
   if (application.confirmationStatus === "declined") {
@@ -1405,7 +1405,7 @@ export type UpdateOwnApplicationResult =
     }
   | { state: "session_invalid" }
   | { state: "forbidden" }
-  // Withdrawn via the emailed decline link: edits are refused even for
+  // Cancelled via the emailed decline link: edits are refused even for
   // a leftover live session — a declined row is frozen, otherwise quiet
   // edits would resurface if an admin re-linked the candidate later.
   | { state: "declined" }
@@ -1449,7 +1449,7 @@ export async function updateOwnApplication(
       .for("update")
     if (!application) return { state: "forbidden" }
 
-    // Withdrawn ("I didn't apply"): frozen. A declined row is hidden
+    // Cancelled ("I didn't apply"): frozen. A declined row is hidden
     // from the org and its emailed access died with the decline claim;
     // a leftover live session must not edit it either.
     if (application.confirmationStatus === "declined") {
@@ -1567,7 +1567,7 @@ export async function confirmOwnApplication(
       .for("update")
     if (!application) return { state: "forbidden" }
 
-    // Withdrawn via the emailed decline link: frozen, never confirmed.
+    // Cancelled via the emailed decline link: frozen, never confirmed.
     if (application.confirmationStatus === "declined") {
       return { state: "declined" }
     }
@@ -1653,10 +1653,10 @@ export async function confirmOwnApplication(
 
 // ---------------------------------------------------------------
 // POST /applications/:applicationId/decline — the session-authed
-// withdrawal. The candidate sitting on their own review page holds a
+// cancellation. The candidate sitting on their own review page holds a
 // session (minted from the emailed view link), and a session IS proof
 // of inbox access — the same level the emailed decline token carries.
-// So they can withdraw without digging the email out again.
+// So they can cancel without digging the email out again.
 //
 // Same endpoint family as the token decline below, minus the token:
 // no raw credential in the URL, no anonymous clicker. The row freezes,
@@ -1667,11 +1667,11 @@ export type DeclineOwnApplicationResult =
   | { state: "ok" }
   | { state: "session_invalid" }
   | { state: "forbidden" }
-  // Already withdrawn: the same settled outcome the GET/PATCH gate
-  // answers with, so the client renders one withdrawn panel.
+  // Already cancelled: the same settled outcome the GET/PATCH gate
+  // answers with, so the client renders one cancelled panel.
   | { state: "declined" }
   // Swept by the expiry job: a dead row is not resurrected, and it is
-  // not in the pipeline either — nothing to withdraw.
+  // not in the pipeline either — nothing to cancel.
   | { state: "expired"; jobPublicSlug: string | null; jobTitle: string | null; organizationName: string | null }
 
 export async function declineOwnApplication(
@@ -1713,7 +1713,7 @@ export async function declineOwnApplication(
       return { state: "expired", ...(await jobContextFor(tx, application.id)) }
     }
 
-    await withdrawApplication(
+    await cancelApplication(
       tx,
       application,
       application.confirmationStatus === "confirmed"
@@ -1724,7 +1724,7 @@ export async function declineOwnApplication(
 }
 
 // The transaction handle, derived from db.transaction's callback type —
-// the shared withdraw helper below needs to run inside whichever
+// the shared cancel helper below needs to run inside whichever
 // transaction opened it.
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
 
@@ -1767,22 +1767,22 @@ async function jobContextFor(
   }
 }
 
-// The withdraw tail shared by BOTH decline paths (emailed token and
+// The cancel tail shared by BOTH decline paths (emailed token and
 // session): flip the row to `declined`, kill every live emailed link for
 // the pair, and recompute the Verified badge.
 //
-// "Withdrawal ends all emailed access for the pair": the sibling VIEW
+// "Cancelling ends all emailed access for the pair": the sibling VIEW
 // link dies with the decline claim (the rotation invariant guarantees
 // at most one live view link exists). Both layers covered — the usedAt
 // kills the token at the exchange resolver's check, and the declined
 // gate refuses the candidate's leftover live session on GET/PATCH.
 //
-// The badge recompute runs for CONFIRMED withdrawals only: a pending
+// The badge recompute runs for CONFIRMED cancellations only: a pending
 // row never lit the flag (only confirmApplication and the admin
 // create/promote paths set it), so cancelling one cannot change the
 // count of confirmed applications left. Same confirmed-only rule as
 // deleteApplication.
-async function withdrawApplication(
+async function cancelApplication(
   tx: Tx,
   application: {
     id: string
@@ -1855,7 +1855,7 @@ export type DeclineApplicationResult =
   | { state: "used" | "expired" | "not_found" }
   // The row was swept by the expiry job: it never reached the org, so
   // there is nothing to remove. Answering "ok" would tell the candidate
-  // their application was withdrawn when nothing changed — the honest
+  // their application was cancelled when nothing changed — the honest
   // answer is "it already expired", plus the job so the client can offer
   // the way back.
   | {
@@ -1930,8 +1930,8 @@ export async function declineApplication(
     if (!claimed) return { state: "used" }
 
     // Swept by the expiry job: the row never reached the org, so there is
-    // nothing to withdraw. The token still burns (single-use, as always),
-    // but the answer must not claim a withdrawal that never happened.
+    // nothing to cancel. The token still burns (single-use, as always),
+    // but the answer must not claim a cancellation that never happened.
     if (linkRow.application.confirmationStatus === "expired") {
       return {
         state: "application_expired",
@@ -1941,7 +1941,7 @@ export async function declineApplication(
       }
     }
 
-    // `confirmed` -> `declined`: the admin-link email's withdrawal.
+    // `confirmed` -> `declined`: the admin-link email's cancellation.
     // `pending`   -> `declined`: the "Cancel my application" link in the
     //   CONFIRM email, which arrives before the email check ever passes —
     //   without this arm the token would burn, the candidate would be
@@ -1960,7 +1960,7 @@ export async function declineApplication(
       // Shared tail: flip the row, kill every live emailed link for the
       // pair (the VIEW sibling dies with the decline claim), recompute
       // the Verified badge.
-      await withdrawApplication(
+      await cancelApplication(
         tx,
         {
           id: linkRow.application.id,

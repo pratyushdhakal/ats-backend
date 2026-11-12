@@ -9,7 +9,7 @@ export type ApplicantAddedEmailParams = {
    */
   viewUrl?: string
   /**
-   * Single-use "I didn't apply — remove me" link. Same best-effort rules.
+   * Single-use "I didn't apply — cancel this application" link. Same best-effort rules.
    */
   declineUrl?: string
 }
@@ -49,7 +49,7 @@ export function getApplicantAddedEmailHtml(
     : ""
 
   const decline = declineUrl
-    ? `<p style="font-size: 14px; line-height: 20px; color: #6b7280; margin: 16px 0 0;">Didn't apply for this? <a href="${declineUrl}" style="color: #dc2626;">Remove me from this job</a>.</p>`
+    ? `<p style="font-size: 14px; line-height: 20px; color: #6b7280; margin: 16px 0 0;">Didn't apply for this? <a href="${declineUrl}" style="color: #dc2626;">Cancel this application</a>.</p>`
     : ""
 
   return `<!DOCTYPE html>
@@ -92,7 +92,7 @@ export function getApplicantAddedEmailText(
     `Hi ${candidateName}, ${organizationName} added you as an applicant for ${jobTitle}. You're already in their pipeline — no action is needed, but you can review or update your details here (works for 7 days):`,
   ]
   if (viewUrl) lines.push(viewUrl)
-  if (declineUrl) lines.push("", `Didn't apply for this? Remove yourself:`)
+  if (declineUrl) lines.push("", `Didn't apply for this? Cancel this application:`)
   if (declineUrl) lines.push(declineUrl)
   return lines.join("\n")
 }

@@ -22,7 +22,7 @@ const VIEW_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000
 const DECLINE_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000
 
 // The candidate-facing link pair ANY application email may carry:
-// view/edit (reusable within TTL) + decline (single-use withdraw). Both
+// view/edit (reusable within TTL) + decline (single-use cancel). Both
 // rotate in place, so minting for a NEW email invalidates the links in
 // every older one — "the newest email is the only one that works" is a
 // feature here: a lost or superseded email stops being a live credential.
