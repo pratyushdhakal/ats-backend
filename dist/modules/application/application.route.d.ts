@@ -54,6 +54,27 @@ export declare const applicationRoute: import("hono/hono-base").HonoBase<OrgEnv,
     "/": {
         $post: {
             output: {
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
+            };
+            outputFormat: "json";
+            status: 400;
+            input: {
+                json: {
+                    jobId: string;
+                    candidateId: string;
+                    status?: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening" | undefined;
+                    notes?: string | null | undefined;
+                    resume?: string | null | undefined;
+                };
+            };
+        } | {
+            output: {
                 id: string;
                 status: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening";
                 source: "admin" | "application" | "import";
@@ -71,27 +92,6 @@ export declare const applicationRoute: import("hono/hono-base").HonoBase<OrgEnv,
             };
             outputFormat: "json";
             status: 201;
-            input: {
-                json: {
-                    jobId: string;
-                    candidateId: string;
-                    status?: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening" | undefined;
-                    notes?: string | null | undefined;
-                    resume?: string | null | undefined;
-                };
-            };
-        } | {
-            output: {
-                message: string;
-                errors: {
-                    [x: string]: {
-                        message: string;
-                        type: string;
-                    };
-                };
-            };
-            outputFormat: "json";
-            status: 400;
             input: {
                 json: {
                     jobId: string;
@@ -122,6 +122,23 @@ export declare const applicationRoute: import("hono/hono-base").HonoBase<OrgEnv,
     "/:applicationId": {
         $delete: {
             output: {
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
+            };
+            outputFormat: "json";
+            status: 400;
+            input: {
+                param: {
+                    applicationId: string;
+                };
+            };
+        } | {
+            output: {
                 id: string;
                 status: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening";
                 source: "admin" | "application" | "import";
@@ -139,23 +156,6 @@ export declare const applicationRoute: import("hono/hono-base").HonoBase<OrgEnv,
             };
             outputFormat: "json";
             status: 200;
-            input: {
-                param: {
-                    applicationId: string;
-                };
-            };
-        } | {
-            output: {
-                message: string;
-                errors: {
-                    [x: string]: {
-                        message: string;
-                        type: string;
-                    };
-                };
-            };
-            outputFormat: "json";
-            status: 400;
             input: {
                 param: {
                     applicationId: string;

@@ -4,6 +4,10 @@ import { app } from "./app.js"
 import type { AppType } from "./app.js"
 import { pool } from "./db/index.js"
 import { runMigrations } from "./db/migrate.js"
+import {
+  startEmailOutboxWorker,
+  stopEmailOutboxWorker,
+} from "./lib/email-outbox.js"
 
 export { app }
 export type { AppType }
@@ -35,6 +39,10 @@ async function start() {
     }
   )
 
+  // The outbox worker is a polling publisher: the HTTP request only writes
+  // the email intent, and this loop delivers it with retries.
+  startEmailOutboxWorker()
+
   // Let in-flight requests finish, then drain the Neon pool so its WebSockets
   // close cleanly instead of erroring during process teardown (esp. tsx watch).
   let shuttingDown = false
@@ -42,15 +50,23 @@ async function start() {
     process.on(signal, () => {
       if (shuttingDown) return
       shuttingDown = true
-      server.close(() => {
-        pool
-          .end()
-          .catch((err) => console.error("[db] error draining pool", err))
-          .finally(() => process.exit(0))
-      })
-      setTimeout(() => process.exit(0), 10_000).unref()
+      void stopEmailOutboxWorker()
+        .catch((err) => console.error("[email-outbox] stop failed", err))
+        .finally(() => {
+          server.close(() => {
+            pool
+              .end()
+              .catch((err) => console.error("[db] error draining pool", err))
+              .finally(() => process.exit(0))
+          })
+        })
+      // Long enough for the in-flight send (20s timeout) to finish.
+      setTimeout(() => process.exit(0), 30_000).unref()
     })
   }
 }
 
-void start()
+void start().catch((err) => {
+  console.error("[server] failed to start", err)
+  process.exit(1)
+})

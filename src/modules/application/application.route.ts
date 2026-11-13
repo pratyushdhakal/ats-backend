@@ -21,7 +21,6 @@ import {
   deleteApplication,
   getApplications,
 } from "./application.service.js"
-import { notifyCandidateApplicationCreated } from "./application.notify.js"
 
 // Mounted at /api/organizations/:organizationId/applications in app.ts.
 //   getApplications    (orgUser)  -> GET    /
@@ -62,16 +61,16 @@ export const applicationRoute = new Hono<OrgEnv>()
       const input = c.req.valid("json")
 
       try {
-        const application = await createApplication(membership.organization.id, input)
+        const application = await createApplication(
+          membership.organization.id,
+          membership.organization.name,
+          input
+        )
 
         if (!application) {
           throw new HTTPException(404, { message: NOT_FOUND_MESSAGE })
         }
 
-        await notifyCandidateApplicationCreated(
-          application,
-          membership.organization.name
-        )
         return c.json(application, 201)
       } catch (err) {
         if (err instanceof HTTPException) throw err

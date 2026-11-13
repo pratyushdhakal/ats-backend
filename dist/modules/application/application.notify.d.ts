@@ -1,6 +1,17 @@
-import type { CreatedApplication } from "./application.service.js";
+import type { ApplicantAddedEmailParams } from "../../lib/applicant-added-email.js";
 export declare function mintCandidateLinks(applicationId: string): Promise<{
     viewUrl?: string;
     declineUrl?: string;
 }>;
-export declare function notifyCandidateApplicationCreated(application: NonNullable<CreatedApplication>, organizationName: string): Promise<void>;
+export type ApplicantAddedSendParams = ApplicantAddedEmailParams & {
+    recipient: string;
+};
+export type ApplicantAddedSendResult = {
+    ok: true;
+    emailId: string;
+} | {
+    ok: false;
+    error: string;
+    retryable: boolean;
+};
+export declare function sendApplicantAddedEmail(params: ApplicantAddedSendParams, idempotencyKey: string): Promise<ApplicantAddedSendResult>;

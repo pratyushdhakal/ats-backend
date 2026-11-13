@@ -70,34 +70,61 @@ async function mintApplicationLink(applicationId, purpose, ttlMs) {
         return undefined;
     }
 }
-// Best-effort notify sent AFTER the transaction commits. Never throws:
-// a failed email must not rollback or gate the already-created 201.
-export async function notifyCandidateApplicationCreated(application, organizationName) {
+// Sends one "you've been added" email. Never throws: the outbox worker
+// needs a result it can persist, not an exception. `idempotencyKey` must be
+// stable for the life of the outbox row so a retry cannot duplicate the
+// email at Resend.
+export async function sendApplicantAddedEmail(params, idempotencyKey) {
     if (!resend) {
-        console.error("[application] RESEND_API_KEY missing — notify skipped");
-        return;
+        return {
+            ok: false,
+            error: "RESEND_API_KEY missing",
+            retryable: false,
+        };
     }
     try {
-        const { viewUrl, declineUrl } = await mintCandidateLinks(application.id);
-        const params = {
-            candidateName: application.candidate.name,
-            jobTitle: application.job.title,
-            organizationName,
-            viewUrl,
-            declineUrl,
-        };
         const from = process.env.MAGIC_LINK_FROM ?? "HireFlow <onboarding@resend.dev>";
-        const { error } = await resend.emails.send({
+        const { data, error } = await resend.emails.send({
             from,
-            to: [application.candidate.email],
-            subject: `You've been added as an applicant for ${application.job.title}`,
+            to: [params.recipient],
+            subject: `You've been added as an applicant for ${params.jobTitle}`,
             html: getApplicantAddedEmailHtml(params),
             text: getApplicantAddedEmailText(params),
-        });
-        if (error)
-            console.error("[application] notify email failed:", error);
+        }, { idempotencyKey });
+        if (error) {
+            return {
+                ok: false,
+                error: `${error.name}: ${error.message}`,
+                retryable: isRetryableSendError(error),
+            };
+        }
+        return { ok: true, emailId: data.id };
     }
     catch (err) {
-        console.error("[application] notify email failed:", err);
+        return {
+            ok: false,
+            error: err instanceof Error ? err.message : String(err),
+            // Network failures are ambiguous: the request may have reached
+            // Resend. The retry reuses the same idempotency key, so a duplicate
+            // is impossible within Resend's idempotency window.
+            retryable: true,
+        };
     }
+}
+function isRetryableSendError(error) {
+    // Quota exhaustion will not fix itself on a 15-minute retry schedule;
+    // surface it as failed so the admin knows to resend later.
+    if (error.name === "daily_quota_exceeded" ||
+        error.name === "monthly_quota_exceeded") {
+        return false;
+    }
+    // A missing status is a transport-level failure.
+    if (error.statusCode === null)
+        return true;
+    // Rate limits and provider 5xx are transient.
+    if (error.statusCode === 429 || error.statusCode >= 500)
+        return true;
+    // Another request with the same idempotency key is still in flight;
+    // retrying after a delay resolves to the original result.
+    return error.name === "concurrent_idempotent_requests";
 }

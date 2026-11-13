@@ -1,6 +1,6 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../../db/index.js";
-import { applicationTable, candidateTable, jobTable, } from "../../db/schema.js";
+import { applicationTable, candidateTable, emailOutboxTable, jobTable, } from "../../db/schema.js";
 // Minimal DTO: what hireflow uses today plus the two fields the upcoming
 // application details view needs (resume, source). Notes stay server-side.
 // List table (applications-table.tsx): job.id + candidate.id (row key),
@@ -25,7 +25,7 @@ export function toApplicationSummary(application, job, candidate) {
         },
     };
 }
-export async function createApplication(organizationId, input) {
+export async function createApplication(organizationId, organizationName, input) {
     // Both parents must belong to `organizationId`, else null (route -> 404).
     // Single transaction with SELECT .. FOR UPDATE on both parents, locked
     // sequentially in a fixed order (job -> candidate). Parallel
@@ -53,6 +53,26 @@ export async function createApplication(organizationId, input) {
             .for("update");
         if (!candidate)
             return null;
+        // One timestamp identifies this confirmation generation. The outbox row
+        // snapshots it, so a later re-link (which changes confirmedAt) can cancel
+        // an older queued email instead of sending a second one.
+        const confirmedAt = new Date().toISOString();
+        // The outbox row is part of THIS transaction: the application and the
+        // intent to email it commit together, so a crash after commit can never
+        // lose the notification. The worker sends it after the request returns.
+        const enqueueApplicantAddedEmail = async (applicationId, recipient) => {
+            await tx.insert(emailOutboxTable).values({
+                applicationId,
+                type: "applicant_added",
+                payload: {
+                    recipient: recipient.email,
+                    candidateName: recipient.name,
+                    jobTitle: job.title,
+                    organizationName,
+                    confirmedAt,
+                },
+            });
+        };
         // A pending public application is invisible to the org, but the
         // (job, candidate) unique still forbids a second row. An explicit admin
         // link promotes it to confirmed instead of returning a duplicate error.
@@ -72,10 +92,23 @@ export async function createApplication(organizationId, input) {
                 notes: input.notes ?? existing.notes,
                 resume: input.resume ?? existing.resume,
                 confirmationStatus: "confirmed",
-                confirmedAt: new Date().toISOString(),
+                confirmedAt,
             })
                 .where(eq(applicationTable.id, existing.id))
                 .returning();
+            // A queued email from the previous generation must not fire after this
+            // re-link: cancel it before enqueueing the replacement. A row already
+            // claimed as "sending" is handled by the worker's generation check.
+            await tx
+                .update(emailOutboxTable)
+                .set({
+                status: "cancelled",
+                lockedAt: null,
+                lastError: "Superseded by a newer link",
+                payload: sql `${emailOutboxTable.payload} - 'viewUrl' - 'declineUrl'`,
+                updatedAt: confirmedAt,
+            })
+                .where(and(eq(emailOutboxTable.applicationId, existing.id), eq(emailOutboxTable.status, "pending")));
             // Promotion is the confirmation step here. Profile sync follows the
             // submission rule: a public application's snapshot is the candidate's
             // own words (last submission wins), but an admin-sourced application's
@@ -92,7 +125,9 @@ export async function createApplication(organizationId, input) {
             })
                 .where(eq(candidateTable.id, candidate.id))
                 .returning();
-            return toApplicationSummary(promoted, job, updatedCandidate ?? candidate);
+            const recipient = updatedCandidate ?? candidate;
+            await enqueueApplicantAddedEmail(promoted.id, recipient);
+            return toApplicationSummary(promoted, job, recipient);
         }
         const [application] = await tx
             .insert(applicationTable)
@@ -107,7 +142,7 @@ export async function createApplication(organizationId, input) {
             resume: input.resume ?? null,
             source: "admin",
             confirmationStatus: "confirmed",
-            confirmedAt: new Date().toISOString(),
+            confirmedAt,
         })
             .returning();
         const [updatedCandidate] = await tx
@@ -115,7 +150,9 @@ export async function createApplication(organizationId, input) {
             .set({ hasConfirmedApplication: true })
             .where(eq(candidateTable.id, candidate.id))
             .returning();
-        return toApplicationSummary(application, job, updatedCandidate ?? candidate);
+        const recipient = updatedCandidate ?? candidate;
+        await enqueueApplicantAddedEmail(application.id, recipient);
+        return toApplicationSummary(application, job, recipient);
     });
 }
 // Org-scoped list. Application has no organizationId of its own, so scope

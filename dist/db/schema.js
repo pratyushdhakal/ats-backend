@@ -1,5 +1,5 @@
 import { eq, relations, sql } from "drizzle-orm";
-import { boolean, index, integer, pgEnum, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid, varchar, } from "drizzle-orm/pg-core";
+import { boolean, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid, varchar, } from "drizzle-orm/pg-core";
 import { JOB_STATUSES, WORK_TYPES } from "../lib/job-options.js";
 export const stageEnum = pgEnum("stage", [
     "applied",
@@ -21,6 +21,13 @@ export const confirmationStatusEnum = pgEnum("confirmation_status", [
     "expired",
 ]);
 export const applicationTokenPurposeEnum = pgEnum("application_token_purpose", ["confirm", "view", "decline"]);
+export const emailOutboxStatusEnum = pgEnum("email_outbox_status", [
+    "pending",
+    "sending",
+    "sent",
+    "failed",
+    "cancelled",
+]);
 export const organizationTable = pgTable("organization", {
     id: uuid("id").primaryKey().defaultRandom(),
     name: varchar("name", { length: 150 }).notNull(),
@@ -197,6 +204,53 @@ export const applicationTokenTable = pgTable("application_token", {
         .where(sql `used_at IS NULL`),
     index("application_token_app_idx").on(table.applicationId),
     index("application_token_expires_at_idx").on(table.expiresAt),
+]);
+// ---------------------------------------------------------------
+// EMAIL_OUTBOX — transactional outbox for candidate emails.
+// The row is inserted in the SAME transaction as the application, so
+// the intent to email can never be lost between commit and send. A
+// background worker (lib/email-outbox.ts) claims due rows with
+// FOR UPDATE SKIP LOCKED, sends via Resend, and records the outcome.
+//
+// The worker derives the Resend idempotency key from `id`
+// (`applicant-added/<id>`): retrying the same row never duplicates the
+// email; an admin resend inserts a new row.
+// `payload` snapshots the recipient + copy at enqueue time.
+// ---------------------------------------------------------------
+export const emailOutboxTable = pgTable("email_outbox", {
+    id: uuid("id").primaryKey().defaultRandom(),
+    applicationId: uuid("application_id")
+        .notNull()
+        .references(() => applicationTable.id, { onDelete: "cascade" }),
+    // "applicant_added" today; text (not an enum) so new email types do
+    // not need a migration just to extend the union.
+    type: text("type").notNull(),
+    status: emailOutboxStatusEnum("status").notNull().default("pending"),
+    payload: jsonb("payload").$type().notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    nextAttemptAt: timestamp("next_attempt_at", {
+        mode: "string",
+        withTimezone: true,
+    })
+        .notNull()
+        .defaultNow(),
+    lockedAt: timestamp("locked_at", { mode: "string", withTimezone: true }),
+    sentAt: timestamp("sent_at", { mode: "string", withTimezone: true }),
+    lastError: text("last_error"),
+    createdAt: timestamp("created_at", { mode: "string", withTimezone: true })
+        .notNull()
+        .defaultNow(),
+    updatedAt: timestamp("updated_at", { mode: "string", withTimezone: true })
+        .notNull()
+        .$onUpdate(() => new Date().toISOString())
+        .defaultNow(),
+}, (table) => [
+    // The worker only ever scans due pending rows; the partial index keeps
+    // that scan cheap as sent/failed history grows.
+    index("email_outbox_pending_idx")
+        .on(table.nextAttemptAt)
+        .where(sql `status = 'pending'`),
+    index("email_outbox_application_idx").on(table.applicationId),
 ]);
 export const organizationUserTable = pgTable("organization_user", {
     role: roleEnum("role").notNull().default("user"),

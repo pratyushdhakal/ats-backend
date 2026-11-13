@@ -1,8 +1,9 @@
-import { and, desc, eq, inArray } from "drizzle-orm"
+import { and, desc, eq, inArray, sql } from "drizzle-orm"
 import { db } from "../../db/index.js"
 import {
   applicationTable,
   candidateTable,
+  emailOutboxTable,
   jobTable,
 } from "../../db/schema.js"
 import type {
@@ -41,6 +42,7 @@ export function toApplicationSummary(
 
 export async function createApplication(
   organizationId: string,
+  organizationName: string,
   input: CreateApplicationInput
 ) {
   // Both parents must belong to `organizationId`, else null (route -> 404).
@@ -80,6 +82,31 @@ export async function createApplication(
       .for("update")
     if (!candidate) return null
 
+    // One timestamp identifies this confirmation generation. The outbox row
+    // snapshots it, so a later re-link (which changes confirmedAt) can cancel
+    // an older queued email instead of sending a second one.
+    const confirmedAt = new Date().toISOString()
+
+    // The outbox row is part of THIS transaction: the application and the
+    // intent to email it commit together, so a crash after commit can never
+    // lose the notification. The worker sends it after the request returns.
+    const enqueueApplicantAddedEmail = async (
+      applicationId: string,
+      recipient: typeof candidate
+    ) => {
+      await tx.insert(emailOutboxTable).values({
+        applicationId,
+        type: "applicant_added",
+        payload: {
+          recipient: recipient.email,
+          candidateName: recipient.name,
+          jobTitle: job.title,
+          organizationName,
+          confirmedAt,
+        },
+      })
+    }
+
     // A pending public application is invisible to the org, but the
     // (job, candidate) unique still forbids a second row. An explicit admin
     // link promotes it to confirmed instead of returning a duplicate error.
@@ -105,10 +132,29 @@ export async function createApplication(
           notes: input.notes ?? existing.notes,
           resume: input.resume ?? existing.resume,
           confirmationStatus: "confirmed",
-          confirmedAt: new Date().toISOString(),
+          confirmedAt,
         })
         .where(eq(applicationTable.id, existing.id))
         .returning()
+
+      // A queued email from the previous generation must not fire after this
+      // re-link: cancel it before enqueueing the replacement. A row already
+      // claimed as "sending" is handled by the worker's generation check.
+      await tx
+        .update(emailOutboxTable)
+        .set({
+          status: "cancelled",
+          lockedAt: null,
+          lastError: "Superseded by a newer link",
+          payload: sql`${emailOutboxTable.payload} - 'viewUrl' - 'declineUrl'`,
+          updatedAt: confirmedAt,
+        })
+        .where(
+          and(
+            eq(emailOutboxTable.applicationId, existing.id),
+            eq(emailOutboxTable.status, "pending")
+          )
+        )
 
       // Promotion is the confirmation step here. Profile sync follows the
       // submission rule: a public application's snapshot is the candidate's
@@ -127,11 +173,10 @@ export async function createApplication(
         .where(eq(candidateTable.id, candidate.id))
         .returning()
 
-      return toApplicationSummary(
-        promoted,
-        job,
-        updatedCandidate ?? candidate
-      )
+      const recipient = updatedCandidate ?? candidate
+      await enqueueApplicantAddedEmail(promoted.id, recipient)
+
+      return toApplicationSummary(promoted, job, recipient)
     }
 
     const [application] = await tx
@@ -147,7 +192,7 @@ export async function createApplication(
         resume: input.resume ?? null,
         source: "admin",
         confirmationStatus: "confirmed",
-        confirmedAt: new Date().toISOString(),
+        confirmedAt,
       })
       .returning()
 
@@ -157,11 +202,10 @@ export async function createApplication(
       .where(eq(candidateTable.id, candidate.id))
       .returning()
 
-    return toApplicationSummary(
-      application,
-      job,
-      updatedCandidate ?? candidate
-    )
+    const recipient = updatedCandidate ?? candidate
+    await enqueueApplicantAddedEmail(application.id, recipient)
+
+    return toApplicationSummary(application, job, recipient)
   })
 }
 
