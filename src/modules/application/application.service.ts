@@ -134,6 +134,18 @@ export async function createApplication(
       )
     }
 
+    // Still holding a row here means it is the confirmed (Active)
+    // application for this pair — the (job, candidate) unique index forbids
+    // a second one. Return both names so the route can name the conflict
+    // instead of relying only on the 23505 catch.
+    if (existing) {
+      return {
+        conflict: "active-application" as const,
+        jobTitle: job.title,
+        candidateName: candidate.name,
+      }
+    }
+
     const [application] = await tx
       .insert(applicationTable)
       .values({
@@ -165,9 +177,9 @@ export async function createApplication(
   })
 }
 
-export type CreatedApplication = Awaited<
-  ReturnType<typeof createApplication>
->
+// Success shape only: `createApplication` also returns the active-application
+// conflict state, which must be narrowed out before handing a row to notify.
+export type CreatedApplication = ReturnType<typeof toApplicationSummary>
 
 // Org-scoped list. Application has no organizationId of its own, so scope
 // via both parents (job + candidate must share the same org).
