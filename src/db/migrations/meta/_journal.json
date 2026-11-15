@@ -120,13 +120,6 @@
       "when": 1794484942372,
       "tag": "0016_safe_moondragon",
       "breakpoints": true
-    },
-    {
-      "idx": 17,
-      "version": "7",
-      "when": 1794564822698,
-      "tag": "0017_steady_centennial",
-      "breakpoints": true
     }
   ]
 }

@@ -3,7 +3,6 @@ import {
   boolean,
   index,
   integer,
-  jsonb,
   pgEnum,
   pgTable,
   primaryKey,
@@ -46,31 +45,6 @@ export const applicationTokenPurposeEnum = pgEnum(
   "application_token_purpose",
   ["confirm", "view", "decline"]
 )
-
-export const emailOutboxStatusEnum = pgEnum("email_outbox_status", [
-  "pending",
-  "sending",
-  "sent",
-  "failed",
-  "cancelled",
-])
-
-// Snapshot of everything one email needs. `viewUrl` / `declineUrl` are
-// added by the worker on the first attempt and cleared after a successful
-// send, so a retry can never rotate a delivered email's links out from
-// under the candidate.
-export type EmailOutboxPayload = {
-  recipient: string
-  candidateName: string
-  jobTitle: string
-  organizationName: string
-  // The application's confirmedAt at enqueue time. A later re-link bumps
-  // confirmedAt; the worker cancels rows carrying an older generation
-  // instead of sending a duplicate email.
-  confirmedAt?: string
-  viewUrl?: string
-  declineUrl?: string
-}
 
 export const organizationTable = pgTable("organization", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -283,58 +257,6 @@ export const applicationTokenTable = pgTable(
       .where(sql`used_at IS NULL`),
     index("application_token_app_idx").on(table.applicationId),
     index("application_token_expires_at_idx").on(table.expiresAt),
-  ]
-)
-
-// ---------------------------------------------------------------
-// EMAIL_OUTBOX — transactional outbox for candidate emails.
-// The row is inserted in the SAME transaction as the application, so
-// the intent to email can never be lost between commit and send. A
-// background worker (lib/email-outbox.ts) claims due rows with
-// FOR UPDATE SKIP LOCKED, sends via Resend, and records the outcome.
-//
-// The worker derives the Resend idempotency key from `id`
-// (`applicant-added/<id>`): retrying the same row never duplicates the
-// email; an admin resend inserts a new row.
-// `payload` snapshots the recipient + copy at enqueue time.
-// ---------------------------------------------------------------
-export const emailOutboxTable = pgTable(
-  "email_outbox",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    applicationId: uuid("application_id")
-      .notNull()
-      .references(() => applicationTable.id, { onDelete: "cascade" }),
-    // "applicant_added" today; text (not an enum) so new email types do
-    // not need a migration just to extend the union.
-    type: text("type").notNull(),
-    status: emailOutboxStatusEnum("status").notNull().default("pending"),
-    payload: jsonb("payload").$type<EmailOutboxPayload>().notNull(),
-    attempts: integer("attempts").notNull().default(0),
-    nextAttemptAt: timestamp("next_attempt_at", {
-      mode: "string",
-      withTimezone: true,
-    })
-      .notNull()
-      .defaultNow(),
-    lockedAt: timestamp("locked_at", { mode: "string", withTimezone: true }),
-    sentAt: timestamp("sent_at", { mode: "string", withTimezone: true }),
-    lastError: text("last_error"),
-    createdAt: timestamp("created_at", { mode: "string", withTimezone: true })
-      .notNull()
-      .defaultNow(),
-    updatedAt: timestamp("updated_at", { mode: "string", withTimezone: true })
-      .notNull()
-      .$onUpdate(() => new Date().toISOString())
-      .defaultNow(),
-  },
-  (table) => [
-    // The worker only ever scans due pending rows; the partial index keeps
-    // that scan cheap as sent/failed history grows.
-    index("email_outbox_pending_idx")
-      .on(table.nextAttemptAt)
-      .where(sql`status = 'pending'`),
-    index("email_outbox_application_idx").on(table.applicationId),
   ]
 )
 

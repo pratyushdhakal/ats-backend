@@ -16,7 +16,7 @@ export declare function toApplicationSummary(application: typeof applicationTabl
         email: string;
     };
 };
-export declare function createApplication(organizationId: string, organizationName: string, input: CreateApplicationInput): Promise<{
+export declare function createApplication(organizationId: string, input: CreateApplicationInput): Promise<{
     id: string;
     status: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening";
     source: "admin" | "application" | "import";
