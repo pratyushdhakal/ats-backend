@@ -127,11 +127,12 @@ export async function createApplication(
         .where(eq(candidateTable.id, candidate.id))
         .returning()
 
-      return toApplicationSummary(
-        promoted,
-        job,
-        updatedCandidate ?? candidate
-      )
+      return {
+        ...toApplicationSummary(promoted, job, updatedCandidate ?? candidate),
+        // The state the pair was in before this explicit admin link. The
+        // notifier emails different copy for each case.
+        promotedFrom: existing.confirmationStatus,
+      }
     }
 
     // Still holding a row here means it is the confirmed (Active)
@@ -169,17 +170,21 @@ export async function createApplication(
       .where(eq(candidateTable.id, candidate.id))
       .returning()
 
-    return toApplicationSummary(
-      application,
-      job,
-      updatedCandidate ?? candidate
-    )
+    return {
+      ...toApplicationSummary(application, job, updatedCandidate ?? candidate),
+      promotedFrom: null,
+    }
   })
 }
 
+export type PromotedFrom = "pending" | "expired" | "declined" | null
+
 // Success shape only: `createApplication` also returns the active-application
 // conflict state, which must be narrowed out before handing a row to notify.
-export type CreatedApplication = ReturnType<typeof toApplicationSummary>
+// `promotedFrom` tells the notifier which email copy to send.
+export type CreatedApplication = ReturnType<typeof toApplicationSummary> & {
+  promotedFrom: PromotedFrom
+}
 
 // Org-scoped list. Application has no organizationId of its own, so scope
 // via both parents (job + candidate must share the same org).
