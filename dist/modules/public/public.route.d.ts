@@ -91,6 +91,8 @@ export declare const publicRoute: import("hono/hono-base").HonoBase<import("hono
                 applicationId: string | undefined;
                 canManage: boolean;
                 emailSent?: boolean | undefined;
+                resendLimitReached?: true | undefined;
+                resendRetryAfterSeconds?: number | undefined;
                 resendCooldownSeconds?: number | undefined;
             };
             outputFormat: "json";
@@ -253,6 +255,8 @@ export declare const publicRoute: import("hono/hono-base").HonoBase<import("hono
                 organizationName: string;
                 emailSent: boolean;
                 resendCooldownSeconds?: number;
+                resendLimitReached?: boolean;
+                resendRetryAfterSeconds?: number;
             } | {
                 outcome: "already_confirmed";
                 status: "confirmed";

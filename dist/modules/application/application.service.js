@@ -92,7 +92,23 @@ export async function createApplication(organizationId, input) {
             })
                 .where(eq(candidateTable.id, candidate.id))
                 .returning();
-            return toApplicationSummary(promoted, job, updatedCandidate ?? candidate);
+            return {
+                ...toApplicationSummary(promoted, job, updatedCandidate ?? candidate),
+                // The state the pair was in before this explicit admin link. The
+                // notifier emails different copy for each case.
+                promotedFrom: existing.confirmationStatus,
+            };
+        }
+        // Still holding a row here means it is the confirmed (Active)
+        // application for this pair — the (job, candidate) unique index forbids
+        // a second one. Return both names so the route can name the conflict
+        // instead of relying only on the 23505 catch.
+        if (existing) {
+            return {
+                conflict: "active-application",
+                jobTitle: job.title,
+                candidateName: candidate.name,
+            };
         }
         const [application] = await tx
             .insert(applicationTable)
@@ -115,7 +131,10 @@ export async function createApplication(organizationId, input) {
             .set({ hasConfirmedApplication: true })
             .where(eq(candidateTable.id, candidate.id))
             .returning();
-        return toApplicationSummary(application, job, updatedCandidate ?? candidate);
+        return {
+            ...toApplicationSummary(application, job, updatedCandidate ?? candidate),
+            promotedFrom: null,
+        };
     });
 }
 // Org-scoped list. Application has no organizationId of its own, so scope

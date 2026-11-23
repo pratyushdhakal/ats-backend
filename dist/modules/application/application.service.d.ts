@@ -31,8 +31,38 @@ export declare function createApplication(organizationId: string, input: CreateA
         name: string;
         email: string;
     };
+    promotedFrom: "declined" | "expired" | "pending";
+    conflict?: undefined;
+    jobTitle?: undefined;
+    candidateName?: undefined;
+} | {
+    conflict: "active-application";
+    jobTitle: string;
+    candidateName: string;
+} | {
+    id: string;
+    status: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening";
+    source: "admin" | "application" | "import";
+    resume: string | null;
+    createdAt: string;
+    job: {
+        id: string;
+        title: string;
+    };
+    candidate: {
+        id: string;
+        name: string;
+        email: string;
+    };
+    conflict?: undefined;
+    jobTitle?: undefined;
+    candidateName?: undefined;
+    promotedFrom: null;
 } | null>;
-export type CreatedApplication = Awaited<ReturnType<typeof createApplication>>;
+export type PromotedFrom = "pending" | "expired" | "declined" | null;
+export type CreatedApplication = ReturnType<typeof toApplicationSummary> & {
+    promotedFrom: PromotedFrom;
+};
 export declare function getApplications(organizationId: string, filter: GetApplicationsQuery): Promise<{
     id: string;
     status: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening";

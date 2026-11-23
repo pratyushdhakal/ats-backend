@@ -15,20 +15,25 @@ import { notifyPublicApplication, sendConfirmEmail } from "./public.notify.js";
 //   GET /jobs/:slug                    -> 200 preview | 404 unknown/closed
 //   POST /jobs/:slug/apply             -> 201 created (pending|confirmed)
 //                                        | 200 pending_refreshed / restarted
-//                                          (in-window resubmits carry no mint:
-//                                          snapshot updated, link reused)
+//                                          (a mint ships unless the rate
+//                                          limit's floor/cap holds it back)
 //                                        | 200 already_confirmed
 //                                        | 409 declined (or first-apply race)
 //                                        | 404 unknown/closed
-//   POST /jobs/:slug/apply/resend      -> 200 resent | 200 cooldown (window
-//                                          running, retryAfterSeconds attached)
+//   POST /jobs/:slug/apply/resend      -> 200 resent | 200 cooldown (the
+//                                          floor is running, retryAfterSeconds
+//                                          attached)
+//                                        | 200 limit_reached (today's cap
+//                                          is spent, retryAfterSeconds
+//                                          attached)
 //                                        | 200 noop (neutral) | 200 already
 //                                        | 200 email_failed (mint discarded,
-//                                          cooldown un-anchored — immediate
+//                                          the floor un-anchored — immediate
 //                                          retry OK)
 //                                        | 409 declined | 404 unknown/closed
 //   POST /jobs/:slug/apply/status      -> 200 pending (emailSent +
-//                                          resendCooldownSeconds) | 200 already
+//                                          resendCooldownSeconds |
+//                                          resendLimitReached) | 200 already
 //                                        | 200 declined | 200 noop (neutral)
 //                                        | 404 unknown/closed — read-only,
 //                                          backs the refresh-proof panel
@@ -174,6 +179,16 @@ export const publicRoute = new Hono()
             ...(result.confirmToken
                 ? { emailSent: notifyResult.emailSent }
                 : {}),
+            // The rolling-day cap is spent: no further link can be
+            // emailed until a slot frees up. The panel says so (and
+            // when) instead of showing a countdown that would never end.
+            ...(result.outcome === "pending_refreshed" &&
+                result.resendLimitReached
+                ? {
+                    resendLimitReached: true,
+                    resendRetryAfterSeconds: result.resendRetryAfterSeconds,
+                }
+                : {}),
             // Server-truth resend window for the panel's button —
             // full after a mint, remaining on silent reuse — but
             // OMITTED when a mint's delivery FAILED: the discard
@@ -247,10 +262,22 @@ export const publicRoute = new Hono()
         throw new HTTPException(404, { message: NOT_FOUND_MESSAGE });
     }
     if (result.outcome === "cooldown") {
-        // Locked: the last delivered email's link is still live. No
-        // mint, no email — just the server-truth remainder for the
-        // button countdown. (Refresh-safe: a page reload hits this
+        // Locked: the last delivered email went out less than a minute
+        // ago. No mint, no email — just the server-truth remainder for
+        // the button countdown. (Refresh-safe: a page reload hits this
         // again on the next click and re-syncs the clock.)
+        return c.json({
+            outcome: result.outcome,
+            status: result.status,
+            jobTitle: result.jobTitle,
+            organizationName: result.organizationName,
+            retryAfterSeconds: result.retryAfterSeconds,
+        }, 200);
+    }
+    if (result.outcome === "limit_reached") {
+        // The rolling-day cap is spent for this application: no email can
+        // go out until a slot frees up. Say so, with the server-truth
+        // time — a dead button would read as a broken page.
         return c.json({
             outcome: result.outcome,
             status: result.status,

@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { resend } from "../../lib/email.js";
 import { getApplicantAddedEmailHtml, getApplicantAddedEmailText, } from "../../lib/applicant-added-email.js";
+import { getApplicationStatusEmailHtml, getApplicationStatusEmailSubject, getApplicationStatusEmailText, } from "../../lib/application-status-email.js";
 import { db } from "../../db/index.js";
 import { applicationTokenTable } from "../../db/schema.js";
 import { generateToken, hashToken } from "../../lib/token.js";
@@ -79,20 +80,46 @@ export async function notifyCandidateApplicationCreated(application, organizatio
     }
     try {
         const { viewUrl, declineUrl } = await mintCandidateLinks(application.id);
-        const params = {
-            candidateName: application.candidate.name,
-            jobTitle: application.job.title,
-            organizationName,
-            viewUrl,
-            declineUrl,
-        };
+        const candidateName = application.candidate.name;
+        const jobTitle = application.job.title;
         const from = process.env.MAGIC_LINK_FROM ?? "HireFlow <onboarding@resend.dev>";
+        // A promoted pair gets status copy ("now active", "active again",
+        // "was reopened"); a brand-new admin link keeps the original "you've
+        // been added" email. Both carry the same freshly minted links.
+        let subject;
+        let html;
+        let text;
+        if (application.promotedFrom) {
+            const params = {
+                candidateName,
+                jobTitle,
+                organizationName,
+                viewUrl,
+                declineUrl,
+                variant: application.promotedFrom,
+            };
+            subject = getApplicationStatusEmailSubject(params);
+            html = getApplicationStatusEmailHtml(params);
+            text = getApplicationStatusEmailText(params);
+        }
+        else {
+            const params = {
+                candidateName,
+                jobTitle,
+                organizationName,
+                viewUrl,
+                declineUrl,
+            };
+            subject = `You've been added as an applicant for ${jobTitle}`;
+            html = getApplicantAddedEmailHtml(params);
+            text = getApplicantAddedEmailText(params);
+        }
         const { error } = await resend.emails.send({
             from,
             to: [application.candidate.email],
-            subject: `You've been added as an applicant for ${application.job.title}`,
-            html: getApplicantAddedEmailHtml(params),
-            text: getApplicantAddedEmailText(params),
+            subject,
+            html,
+            text,
         });
         if (error)
             console.error("[application] notify email failed:", error);

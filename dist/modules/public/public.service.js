@@ -18,27 +18,94 @@ import { generateToken, hashToken } from "../../lib/token.js";
 //      slides the session forward: expiry = now + 90d again.
 //
 // ---------------------------------------------------------------
-// CONFIRM-EMAIL COOLDOWN — the one server-side rate limit on public
-// emails, anchored to the LIVE confirm token's createdAt:
+// CONFIRM-EMAIL RATE LIMIT — how often a confirm email may go out for
+// ONE application.
 //
-//   * every token row that SURVIVED post-commit is a DELIVERED email
-//     (the notify layer discards mints whose send failed), so a
-//     surviving unclaimed + unexpired token IS "the last email went
-//     out at T and its link is still live";
-//   * inside CONFIRM_RESEND_COOLDOWN_MS from T, resubmits/reseands
-//     reuse that link silently (no mint, no email) or get the
-//     remaining window back for the countdown;
-//   * past T + window (or nothing live — failed last send, expired
-//     link), the next submit/resend mints + emails afresh, restarting
-//     the window on delivery.
+// The old rule was "one email per hour, then say nothing": a candidate
+// who lost the link had no recovery for up to an hour, and a repeat
+// submit was swallowed with no mail and no explanation. The ledger is a
+// FLOOR plus a CAP now:
 //
-// Enforcement is 100% server-side; clients only ever render numbers
-// the server hands them. Tune the limit by editing this one constant.
+//   * FLOOR (CONFIRM_RESEND_FLOOR_MS): two confirm emails for the same
+//     application cannot be closer than this. Inside the floor the live
+//     link is reused silently — that is the double-click / double-submit
+//     guard, NOT a swallow.
+//   * CAP (CONFIRM_RESEND_MAX_PER_24H): at most this many confirm
+//     emails per application per rolling 24h. This is the anti-email-
+//     bomb bound on the UNAUTHENTICATED endpoints (anyone may POST a
+//     victim's address to /apply/resend), and it is STRICTER than the
+//     old one-per-hour rule, which allowed 24 in a rolling day.
+//
+// The ledger IS the application_token table: a confirm row that SURVIVES
+// the post-commit notify step is a DELIVERED email (the notify layer
+// deletes the rows whose send failed), so counting the rows minted in
+// the last 24h counts the emails that actually went out.
+//
+// Enforcement is 100% server-side; clients only ever render numbers the
+// server hands them. Tune the limits by editing these two constants.
 // ---------------------------------------------------------------
-const CONFIRM_RESEND_COOLDOWN_MS = 60 * 60 * 1000;
+const CONFIRM_RESEND_FLOOR_MS = 60 * 1000;
+const CONFIRM_RESEND_MAX_PER_24H = 10;
+const CONFIRM_RESEND_WINDOW_MS = 24 * 60 * 60 * 1000;
 const CONFIRM_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
 const CANDIDATE_SESSION_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 export const CANDIDATE_SESSION_TTL_SECONDS = Math.floor(CANDIDATE_SESSION_TTL_MS / 1000);
+// Counts the confirm emails this application has actually received and
+// answers the two questions the rate limit asks: is the floor still
+// running (too soon for another email), and is the rolling-day cap
+// spent (too many emails already).
+async function confirmEmailLedger(executor, applicationId) {
+    const now = Date.now();
+    const windowStart = new Date(now - CONFIRM_RESEND_WINDOW_MS).toISOString();
+    const rows = await executor
+        .select({ createdAt: applicationTokenTable.createdAt })
+        .from(applicationTokenTable)
+        .where(and(eq(applicationTokenTable.applicationId, applicationId), eq(applicationTokenTable.purpose, "confirm"), gt(applicationTokenTable.createdAt, windowStart)))
+        .orderBy(desc(applicationTokenTable.createdAt));
+    const sentInWindow = rows.length;
+    const lastSentAt = rows[0]?.createdAt ?? null;
+    const floorRemainingMs = lastSentAt
+        ? Math.max(0, CONFIRM_RESEND_FLOOR_MS - (now - new Date(lastSentAt).getTime()))
+        : 0;
+    const capReached = sentInWindow >= CONFIRM_RESEND_MAX_PER_24H;
+    const oldest = rows[rows.length - 1];
+    const capRetryAfterSeconds = capReached && oldest
+        ? Math.max(1, Math.ceil((new Date(oldest.createdAt).getTime() +
+            CONFIRM_RESEND_WINDOW_MS -
+            now) /
+            1000))
+        : 0;
+    return {
+        sentInWindow,
+        lastSentAt,
+        floorRemainingMs,
+        capReached,
+        capRetryAfterSeconds,
+    };
+}
+// Mint a fresh confirm token for one application. The RAW token exists
+// only in the caller's hand (it is emailed and never stored); the DB
+// keeps its sha256.
+//
+// Every live confirm row is retired first, so exactly ONE live confirm
+// link exists per application — the same "newest email wins" rule the
+// view/decline links follow. Re-minting therefore retires the previous
+// link: raw tokens are never stored, so a re-send can only ever carry a
+// NEW link, never the old one.
+async function mintConfirmToken(executor, applicationId) {
+    await executor
+        .update(applicationTokenTable)
+        .set({ usedAt: new Date().toISOString() })
+        .where(and(eq(applicationTokenTable.applicationId, applicationId), eq(applicationTokenTable.purpose, "confirm"), isNull(applicationTokenTable.usedAt)));
+    const confirmToken = generateToken();
+    await executor.insert(applicationTokenTable).values({
+        applicationId,
+        tokenHash: hashToken(confirmToken),
+        purpose: "confirm",
+        expiresAt: new Date(Date.now() + CONFIRM_TOKEN_TTL_MS).toISOString(),
+    });
+    return confirmToken;
+}
 const jobPreviewColumns = {
     id: jobTable.id,
     title: jobTable.title,
@@ -100,25 +167,9 @@ export async function applyToPublicJob(slug, input, sessionCookieToken) {
                 .where(eq(candidateSessionTable.id, session.id));
             return true;
         }
-        // Minting-is-the-email rule — see public.service.ts: a confirm email
-        // only goes out when a token is MINTED (raw tokens are never
-        // stored, so re-sending always means re-minting).
-        async function mintConfirmToken(applicationId) {
-            // Invalidate any lingering confirm rows (stale-but-unclaimed) so
-            // exactly one live confirm token exists per application at a time.
-            await tx
-                .update(applicationTokenTable)
-                .set({ usedAt: new Date().toISOString() })
-                .where(and(eq(applicationTokenTable.applicationId, applicationId), eq(applicationTokenTable.purpose, "confirm"), isNull(applicationTokenTable.usedAt)));
-            const confirmToken = generateToken();
-            await tx.insert(applicationTokenTable).values({
-                applicationId,
-                tokenHash: hashToken(confirmToken),
-                purpose: "confirm",
-                expiresAt: new Date(Date.now() + CONFIRM_TOKEN_TTL_MS).toISOString(),
-            });
-            return confirmToken;
-        }
+        // Minting-is-the-email rule — see the module-level mintConfirmToken:
+        // a confirm email only goes out when a token is MINTED (raw tokens
+        // are never stored, so re-sending always means re-minting).
         // Fresh pair creation (candidate took from a bare row or brand-new) —
         // identical to the original flow, factored because both branches use it.
         async function createBornPendingOrTrusted(candidateId) {
@@ -132,7 +183,12 @@ export async function applyToPublicJob(slug, input, sessionCookieToken) {
                 // Snapshot: what THIS submission said. Never auto-synced from
                 // candidate, so an admin renaming the candidate won't rewrite it.
                 applicantName: input.name,
-                applicantEmail: existingCandidate?.email ?? input.email,
+                // The email THIS submission carried — NOT the candidate row's
+                // stored casing. The identity lookup is case-insensitive, so a
+                // pre-existing row may hold "Jane.Doe@Acme.com" while the
+                // candidate typed "jane.doe@acme.com"; the snapshot is what
+                // the candidate said, so it is what the application carries.
+                applicantEmail: input.email,
                 applicantPhone: input.phone,
                 resume: input.resume ?? null,
                 notes: input.notes ?? null,
@@ -155,7 +211,9 @@ export async function applyToPublicJob(slug, input, sessionCookieToken) {
                 })
                     .where(eq(candidateTable.id, candidateId));
             }
-            const confirmToken = trusted ? undefined : await mintConfirmToken(application.id);
+            const confirmToken = trusted
+                ? undefined
+                : await mintConfirmToken(tx, application.id);
             return {
                 outcome: "created",
                 status,
@@ -172,8 +230,8 @@ export async function applyToPublicJob(slug, input, sessionCookieToken) {
                 ...(confirmToken
                     ? {
                         confirmToken,
-                        // A mint just happened → the full resend window starts now.
-                        resendCooldownSeconds: Math.ceil(CONFIRM_RESEND_COOLDOWN_MS / 1000),
+                        // A mint just happened → the floor starts now.
+                        resendCooldownSeconds: Math.ceil(CONFIRM_RESEND_FLOOR_MS / 1000),
                     }
                     : {}),
             };
@@ -246,7 +304,7 @@ export async function applyToPublicJob(slug, input, sessionCookieToken) {
                     confirmedAt: null,
                 })
                     .where(eq(applicationTable.id, pair.id));
-                const confirmToken = await mintConfirmToken(pair.id);
+                const confirmToken = await mintConfirmToken(tx, pair.id);
                 return {
                     outcome: "restarted",
                     status: "pending",
@@ -255,9 +313,9 @@ export async function applyToPublicJob(slug, input, sessionCookieToken) {
                     applicationId: pair.id,
                     canManage: await isTrustedBrowser(sessionCookieToken, candidate.id),
                     confirmToken,
-                    // An expired link is outside any cooldown window by
-                    // definition — this mint starts a fresh one.
-                    resendCooldownSeconds: Math.ceil(CONFIRM_RESEND_COOLDOWN_MS / 1000),
+                    // An expired link is outside any floor by definition — this
+                    // mint starts a fresh one.
+                    resendCooldownSeconds: Math.ceil(CONFIRM_RESEND_FLOOR_MS / 1000),
                 };
             }
             case "pending": {
@@ -306,45 +364,53 @@ export async function applyToPublicJob(slug, input, sessionCookieToken) {
                     })
                         .where(eq(applicationTable.id, pair.id));
                 }
-                // Cooldown gate (see the header comment): a surviving live token
-                // IS the anchored "last DELIVERED email" — every mint the notify
-                // layer failed to deliver gets discarded post-commit, so nothing
-                // else can occupy this slot. Inside the window: snapshot updates
-                // land (above), but NO mint/email — the emailed link is still
-                // live and re-emailing is what the window exists to prevent.
-                // Outside it (or nothing live — last send failed / link
-                // expired): a fresh mint + email ships with this submit and the
-                // window restarts on delivery.
-                const [liveToken] = await tx
-                    .select({ createdAt: applicationTokenTable.createdAt })
-                    .from(applicationTokenTable)
-                    .where(and(eq(applicationTokenTable.applicationId, pair.id), eq(applicationTokenTable.purpose, "confirm"), isNull(applicationTokenTable.usedAt), gt(applicationTokenTable.expiresAt, new Date().toISOString())))
-                    .orderBy(desc(applicationTokenTable.createdAt))
-                    .limit(1);
-                if (liveToken) {
-                    const elapsed = Date.now() - new Date(liveToken.createdAt).getTime();
-                    const cooldownRemaining = CONFIRM_RESEND_COOLDOWN_MS - elapsed;
-                    if (cooldownRemaining > 0) {
-                        // In-window silent reuse: "your earlier link still works".
-                        // resendCooldownSeconds carries the server-truth remainder
-                        // so the panel's button restores its countdown even after a
-                        // page refresh.
-                        return {
-                            outcome: "pending_refreshed",
-                            status: "pending",
-                            snapshotChanged,
-                            jobTitle: job.title,
-                            organizationName: job.organizationName,
-                            resendCooldownSeconds: Math.ceil(cooldownRemaining / 1000),
-                            applicationId: pair.id,
-                            canManage: await isTrustedBrowser(sessionCookieToken, candidate.id),
-                        };
-                    }
-                    // Window over, link still usable — mintConfirmToken replaces
-                    // it so exactly one live row exists per pair (single-live-mint
-                    // invariant).
+                // Rate-limit gate (see the header comment). The ledger counts
+                // the confirm emails this application has ACTUALLY received and
+                // answers two questions:
+                //
+                //   * floor still running? -> the candidate is within a minute of
+                //     the last email (double-click / double-submit). The link
+                //     that just went out is live, so reuse it: no mint, no mail.
+                //   * rolling-day cap spent? -> too many emails already; the
+                //     candidate is told when a slot frees up instead of being
+                //     left waiting on a button that will never fire.
+                //
+                // Otherwise this submit SHIPS a fresh link: the old rule left a
+                // candidate who lost the email without any recovery for up to an
+                // hour, which is the "repeat submit is swallowed" bug.
+                const ledger = await confirmEmailLedger(tx, pair.id);
+                if (ledger.capReached) {
+                    return {
+                        outcome: "pending_refreshed",
+                        status: "pending",
+                        snapshotChanged,
+                        jobTitle: job.title,
+                        organizationName: job.organizationName,
+                        applicationId: pair.id,
+                        canManage: await isTrustedBrowser(sessionCookieToken, candidate.id),
+                        // Honest "no" instead of a dead countdown: the panel says
+                        // today's limit is spent and when it resets.
+                        resendLimitReached: true,
+                        resendRetryAfterSeconds: ledger.capRetryAfterSeconds,
+                    };
                 }
-                const confirmToken = await mintConfirmToken(pair.id);
+                if (ledger.floorRemainingMs > 0) {
+                    // Inside the floor: "your earlier link still works".
+                    // resendCooldownSeconds carries the server-truth remainder so
+                    // the panel's button restores its countdown even after a page
+                    // refresh.
+                    return {
+                        outcome: "pending_refreshed",
+                        status: "pending",
+                        snapshotChanged,
+                        jobTitle: job.title,
+                        organizationName: job.organizationName,
+                        resendCooldownSeconds: Math.ceil(ledger.floorRemainingMs / 1000),
+                        applicationId: pair.id,
+                        canManage: await isTrustedBrowser(sessionCookieToken, candidate.id),
+                    };
+                }
+                const confirmToken = await mintConfirmToken(tx, pair.id);
                 return {
                     outcome: "pending_refreshed",
                     status: "pending",
@@ -354,7 +420,7 @@ export async function applyToPublicJob(slug, input, sessionCookieToken) {
                     applicationId: pair.id,
                     canManage: await isTrustedBrowser(sessionCookieToken, candidate.id),
                     confirmToken,
-                    resendCooldownSeconds: Math.ceil(CONFIRM_RESEND_COOLDOWN_MS / 1000),
+                    resendCooldownSeconds: Math.ceil(CONFIRM_RESEND_FLOOR_MS / 1000),
                 };
             }
         }
@@ -404,30 +470,32 @@ export async function resendConfirmApplication(slug, email) {
                 return { outcome: "declined", status: "declined", ...context };
             case "pending":
             case "expired": {
-                // Cooldown against the same ledger the submit path uses: a
-                // surviving live confirm token = the last DELIVERED email.
-                // Inside the window this endpoint stays locked and hands back
-                // the server-truth remainder for the button countdown; past it
-                // (or nothing live — failed last send / expired link) the
-                // resend mints + emails a fresh link, restarting the window.
-                const [liveToken] = await tx
-                    .select({ createdAt: applicationTokenTable.createdAt })
-                    .from(applicationTokenTable)
-                    .where(and(eq(applicationTokenTable.applicationId, pair.id), eq(applicationTokenTable.purpose, "confirm"), isNull(applicationTokenTable.usedAt), gt(applicationTokenTable.expiresAt, new Date().toISOString())))
-                    .orderBy(desc(applicationTokenTable.createdAt))
-                    .limit(1);
-                if (liveToken &&
-                    Date.now() - new Date(liveToken.createdAt).getTime() <
-                        CONFIRM_RESEND_COOLDOWN_MS) {
-                    const cooldownRemaining = Math.ceil((CONFIRM_RESEND_COOLDOWN_MS -
-                        (Date.now() - new Date(liveToken.createdAt).getTime())) /
-                        1000);
+                // Same ledger the submit path uses: the confirm emails this
+                // application has actually received decide whether another one
+                // may go out.
+                //
+                //   * cap spent     -> `limit_reached`, with the time a slot
+                //     frees up (no mint, no email, an honest answer).
+                //   * floor running -> `cooldown`, with the server-truth
+                //     remainder for the button countdown (no mint, no email).
+                //   * otherwise     -> mint + email a fresh link.
+                const ledger = await confirmEmailLedger(tx, pair.id);
+                if (ledger.capReached) {
+                    return {
+                        outcome: "limit_reached",
+                        status: "pending",
+                        jobTitle: job.title,
+                        organizationName: job.organizationName,
+                        retryAfterSeconds: ledger.capRetryAfterSeconds,
+                    };
+                }
+                if (ledger.floorRemainingMs > 0) {
                     return {
                         outcome: "cooldown",
                         status: "pending",
                         jobTitle: job.title,
                         organizationName: job.organizationName,
-                        retryAfterSeconds: cooldownRemaining,
+                        retryAfterSeconds: Math.ceil(ledger.floorRemainingMs / 1000),
                     };
                 }
                 // An expired row whose owner returns: recycle to pending (the
@@ -438,17 +506,7 @@ export async function resendConfirmApplication(slug, email) {
                         .set({ confirmationStatus: "pending", confirmedAt: null })
                         .where(eq(applicationTable.id, pair.id));
                 }
-                await tx
-                    .update(applicationTokenTable)
-                    .set({ usedAt: new Date().toISOString() })
-                    .where(and(eq(applicationTokenTable.applicationId, pair.id), eq(applicationTokenTable.purpose, "confirm"), isNull(applicationTokenTable.usedAt)));
-                const confirmToken = generateToken();
-                await tx.insert(applicationTokenTable).values({
-                    applicationId: pair.id,
-                    tokenHash: hashToken(confirmToken),
-                    purpose: "confirm",
-                    expiresAt: new Date(Date.now() + CONFIRM_TOKEN_TTL_MS).toISOString(),
-                });
+                const confirmToken = await mintConfirmToken(tx, pair.id);
                 return {
                     outcome: "resent",
                     status: "pending",
@@ -457,7 +515,7 @@ export async function resendConfirmApplication(slug, email) {
                     applicantName: pair.applicantName,
                     applicationId: pair.id,
                     confirmToken,
-                    resendCooldownSeconds: Math.ceil(CONFIRM_RESEND_COOLDOWN_MS / 1000),
+                    resendCooldownSeconds: Math.ceil(CONFIRM_RESEND_FLOOR_MS / 1000),
                 };
             }
         }
@@ -500,24 +558,36 @@ export async function getPublicApplyStatus(slug, email) {
         return { outcome: "declined", status: "declined", ...context };
     }
     // Pending or expired — is there a live (delivered + unclaimed +
-    // unexpired) link, and how much of its resend window is left?
+    // unexpired) link, and what does the rate limit say about another
+    // email? The ledger is read here too, so a refreshed panel renders the
+    // button already locked (or already spent) instead of learning it on
+    // the first click.
     const [liveToken] = await db
         .select({ createdAt: applicationTokenTable.createdAt })
         .from(applicationTokenTable)
         .where(and(eq(applicationTokenTable.applicationId, pair.id), eq(applicationTokenTable.purpose, "confirm"), isNull(applicationTokenTable.usedAt), gt(applicationTokenTable.expiresAt, new Date().toISOString())))
         .orderBy(desc(applicationTokenTable.createdAt))
         .limit(1);
+    const ledger = await confirmEmailLedger(db, pair.id);
+    if (ledger.capReached) {
+        return {
+            outcome: "pending",
+            status: "pending",
+            emailSent: Boolean(liveToken),
+            resendLimitReached: true,
+            resendRetryAfterSeconds: ledger.capRetryAfterSeconds,
+            ...context,
+        };
+    }
     if (!liveToken) {
         return { outcome: "pending", status: "pending", emailSent: false, ...context };
     }
-    const elapsed = Date.now() - new Date(liveToken.createdAt).getTime();
-    const cooldownRemaining = CONFIRM_RESEND_COOLDOWN_MS - elapsed;
     return {
         outcome: "pending",
         status: "pending",
         emailSent: true,
-        ...(cooldownRemaining > 0
-            ? { resendCooldownSeconds: Math.ceil(cooldownRemaining / 1000) }
+        ...(ledger.floorRemainingMs > 0
+            ? { resendCooldownSeconds: Math.ceil(ledger.floorRemainingMs / 1000) }
             : {}),
         ...context,
     };

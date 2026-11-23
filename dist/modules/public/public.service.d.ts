@@ -1,6 +1,13 @@
 import { applicationTable } from "../../db/schema.js";
 import type { CandidateApplicationUpdateInput, PublicApplyInput } from "./public.schema.js";
 export declare const CANDIDATE_SESSION_TTL_SECONDS: number;
+export type ConfirmEmailLedger = {
+    sentInWindow: number;
+    lastSentAt: string | null;
+    floorRemainingMs: number;
+    capReached: boolean;
+    capRetryAfterSeconds: number;
+};
 export type PublicJobPreview = {
     id: string;
     title: string;
@@ -30,6 +37,8 @@ export type PublicApplyResult = {
     organizationName: string;
     confirmToken?: string;
     resendCooldownSeconds?: number;
+    resendLimitReached?: boolean;
+    resendRetryAfterSeconds?: number;
     applicationId?: string;
     canManage: boolean;
 } | {
@@ -71,6 +80,12 @@ export type ResendConfirmResult = {
     organizationName: string;
     retryAfterSeconds: number;
 } | {
+    outcome: "limit_reached";
+    status: "pending";
+    jobTitle: string;
+    organizationName: string;
+    retryAfterSeconds: number;
+} | {
     outcome: "already_confirmed";
     status: "confirmed";
     jobTitle: string;
@@ -94,6 +109,8 @@ export type PublicApplyStatusResult = {
     organizationName: string;
     emailSent: boolean;
     resendCooldownSeconds?: number;
+    resendLimitReached?: boolean;
+    resendRetryAfterSeconds?: number;
 } | {
     outcome: "already_confirmed";
     status: "confirmed";

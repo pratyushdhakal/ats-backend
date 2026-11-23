@@ -3,6 +3,26 @@ export declare const candidateRoute: import("hono/hono-base").HonoBase<OrgEnv, {
     "/": {
         $get: {
             output: {
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
+            };
+            outputFormat: "json";
+            status: 400;
+            input: {
+                query: {
+                    excludeJobId?: string | undefined;
+                    sort?: "createdAt" | "email" | "name" | "phone" | undefined;
+                    order?: "asc" | "desc" | undefined;
+                    q?: string | undefined;
+                };
+            };
+        } | {
+            output: {
                 createdAt: string;
                 email: string;
                 hasConfirmedApplication: boolean;
@@ -26,7 +46,11 @@ export declare const candidateRoute: import("hono/hono-base").HonoBase<OrgEnv, {
                     q?: string | undefined;
                 };
             };
-        } | {
+        };
+    };
+} & {
+    "/": {
+        $post: {
             output: {
                 message: string;
                 errors: {
@@ -39,18 +63,13 @@ export declare const candidateRoute: import("hono/hono-base").HonoBase<OrgEnv, {
             outputFormat: "json";
             status: 400;
             input: {
-                query: {
-                    excludeJobId?: string | undefined;
-                    sort?: "createdAt" | "email" | "name" | "phone" | undefined;
-                    order?: "asc" | "desc" | undefined;
-                    q?: string | undefined;
+                json: {
+                    name: string;
+                    email: string;
+                    phone: string;
                 };
             };
-        };
-    };
-} & {
-    "/": {
-        $post: {
+        } | {
             output: {
                 createdAt: string;
                 email: string;
@@ -64,25 +83,6 @@ export declare const candidateRoute: import("hono/hono-base").HonoBase<OrgEnv, {
             };
             outputFormat: "json";
             status: 201;
-            input: {
-                json: {
-                    name: string;
-                    email: string;
-                    phone: string;
-                };
-            };
-        } | {
-            output: {
-                message: string;
-                errors: {
-                    [x: string]: {
-                        message: string;
-                        type: string;
-                    };
-                };
-            };
-            outputFormat: "json";
-            status: 400;
             input: {
                 json: {
                     name: string;
@@ -115,18 +115,16 @@ export declare const candidateRoute: import("hono/hono-base").HonoBase<OrgEnv, {
     "/:candidateId": {
         $put: {
             output: {
-                id: string;
-                organizationId: string;
-                name: string;
-                email: string;
-                phone: string;
-                source: "admin" | "application" | "import";
-                hasConfirmedApplication: boolean;
-                createdAt: string;
-                updatedAt: string;
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
             };
             outputFormat: "json";
-            status: 200;
+            status: 400;
             input: {
                 param: {
                     candidateId: string;
@@ -139,16 +137,18 @@ export declare const candidateRoute: import("hono/hono-base").HonoBase<OrgEnv, {
             };
         } | {
             output: {
-                message: string;
-                errors: {
-                    [x: string]: {
-                        message: string;
-                        type: string;
-                    };
-                };
+                id: string;
+                organizationId: string;
+                name: string;
+                email: string;
+                phone: string;
+                source: "admin" | "application" | "import";
+                hasConfirmedApplication: boolean;
+                createdAt: string;
+                updatedAt: string;
             };
             outputFormat: "json";
-            status: 400;
+            status: 200;
             input: {
                 param: {
                     candidateId: string;
@@ -165,6 +165,23 @@ export declare const candidateRoute: import("hono/hono-base").HonoBase<OrgEnv, {
     "/:candidateId": {
         $delete: {
             output: {
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
+            };
+            outputFormat: "json";
+            status: 400;
+            input: {
+                param: {
+                    candidateId: string;
+                };
+            };
+        } | {
+            output: {
                 createdAt: string;
                 email: string;
                 hasConfirmedApplication: boolean;
@@ -177,23 +194,6 @@ export declare const candidateRoute: import("hono/hono-base").HonoBase<OrgEnv, {
             };
             outputFormat: "json";
             status: 200;
-            input: {
-                param: {
-                    candidateId: string;
-                };
-            };
-        } | {
-            output: {
-                message: string;
-                errors: {
-                    [x: string]: {
-                        message: string;
-                        type: string;
-                    };
-                };
-            };
-            outputFormat: "json";
-            status: 400;
             input: {
                 param: {
                     candidateId: string;
