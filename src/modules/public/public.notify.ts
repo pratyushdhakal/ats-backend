@@ -76,6 +76,68 @@ export async function sendConfirmEmail(
   }
 }
 
+// The plain receipt — "we received your application" — for an
+// application that is ALREADY confirmed, so there is no link left to
+// confirm. Only the trusted-browser apply owes it: that browser already
+// proved the email, so the row was born `confirmed` and no confirm
+// email exists. The emailed-link confirm deliberately sends no receipt —
+// the candidate already gets the on-screen confirmation, and an extra
+// email per confirmation is pure cost.
+//
+// It still mints the view/cancel links: the receipt is the only email
+// that path gets, and the row is already `confirmed`, so both links
+// work immediately. Never throws — a failed receipt must not break the
+// response that triggered it.
+export async function sendApplicationReceipt(
+  candidate: ConfirmEmailCandidate,
+  ctx: {
+    jobTitle: string
+    organizationName: string
+    // Absent = the receipt carries no links (a degraded send, never a
+    // failed one).
+    applicationId?: string
+  }
+): Promise<boolean> {
+  if (!resend) {
+    console.error("[public] RESEND_API_KEY missing — receipt skipped")
+    return false
+  }
+  try {
+    let viewUrl: string | undefined
+    let declineUrl: string | undefined
+    if (ctx.applicationId) {
+      const links = await mintCandidateLinks(ctx.applicationId)
+      viewUrl = links.viewUrl
+      declineUrl = links.declineUrl
+    }
+    const from =
+      process.env.MAGIC_LINK_FROM ?? "HireFlow <onboarding@resend.dev>"
+    const subject = `We received your application for ${ctx.jobTitle}`
+    const params: CandidateConfirmEmailParams = {
+      candidateName: candidate.name,
+      jobTitle: ctx.jobTitle,
+      organizationName: ctx.organizationName,
+      viewUrl,
+      declineUrl,
+    }
+    const { error } = await resend.emails.send({
+      from,
+      to: [candidate.email],
+      subject,
+      html: getCandidateConfirmEmailHtml(params),
+      text: getCandidateConfirmEmailText(params),
+    })
+    if (error) {
+      console.error("[public] receipt email failed:", error)
+      return false
+    }
+    return true
+  } catch (err) {
+    console.error("[public] receipt email failed:", err)
+    return false
+  }
+}
+
 // Best-effort email sent AFTER the apply transaction commits (mirrors
 // application.notify.ts). Never throws: a failed email must not rollback
 // or gate the response. Returns { emailSent } — false ONLY when a minted
@@ -113,36 +175,11 @@ export async function notifyPublicApplication(
   // gets NO other email, and the row is already `confirmed` there, so
   // every link works immediately. Every remaining arm here minted a token.
   if (outcome.outcome === "created" && !outcome.confirmToken) {
-    if (!resend) return { emailSent: true }
-    try {
-      let viewUrl: string | undefined
-      let declineUrl: string | undefined
-      if (outcome.applicationId) {
-        const links = await mintCandidateLinks(outcome.applicationId)
-        viewUrl = links.viewUrl
-        declineUrl = links.declineUrl
-      }
-      const from =
-        process.env.MAGIC_LINK_FROM ?? "HireFlow <onboarding@resend.dev>"
-      const subject = `We received your application for ${outcome.jobTitle}`
-      const params: CandidateConfirmEmailParams = {
-        candidateName: candidate.name,
-        jobTitle: outcome.jobTitle,
-        organizationName: outcome.organizationName,
-        viewUrl,
-        declineUrl,
-      }
-      const { error } = await resend.emails.send({
-        from,
-        to: [candidate.email],
-        subject,
-        html: getCandidateConfirmEmailHtml(params),
-        text: getCandidateConfirmEmailText(params),
-      })
-      if (error) console.error("[public] apply email failed:", error)
-    } catch (err) {
-      console.error("[public] apply email failed:", err)
-    }
+    await sendApplicationReceipt(candidate, {
+      jobTitle: outcome.jobTitle,
+      organizationName: outcome.organizationName,
+      applicationId: outcome.applicationId,
+    })
     // No confirm token exists to discard here, so a delivery failure
     // blocks nothing. The view/cancel raws minted above only ever lived
     // inside this failed email — nobody can claim them, and the next
