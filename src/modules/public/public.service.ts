@@ -387,6 +387,29 @@ export async function applyToPublicJob(
       return true
     }
 
+    // Sync the candidate row's name/phone from this submission when the
+    // lead is an unverified public-apply candidate. The application row
+    // already carries `applicantName` as a snapshot; this keeps the
+    // candidate table's name in step so it isn't stuck on a stale value.
+    //
+    // Scoped to `source === "application"` leads with no confirmed
+    // application: admin-created leads keep their manually-set name, and
+    // once confirmed, confirmApplication owns the profile sync.
+    async function syncUnverifiedApplicationLead(
+      candidate: typeof candidateTable.$inferSelect,
+      input: PublicApplyInput
+    ) {
+      if (
+        candidate.source === "application" &&
+        !candidate.hasConfirmedApplication
+      ) {
+        await tx
+          .update(candidateTable)
+          .set({ name: input.name, phone: input.phone })
+          .where(eq(candidateTable.id, candidate.id))
+      }
+    }
+
     // Minting-is-the-email rule — see the module-level mintConfirmToken:
     // a confirm email only goes out when a token is MINTED (raw tokens
     // are never stored, so re-sending always means re-minting).
@@ -394,16 +417,16 @@ export async function applyToPublicJob(
     // Fresh pair creation (candidate took from a bare row or brand-new) —
     // identical to the original flow, factored because both branches use it.
     async function createBornPendingOrTrusted(
-      candidateId: string
+      candidate: typeof candidateTable.$inferSelect
     ): Promise<PublicApplyResult> {
-      const trusted = await isTrustedBrowser(sessionCookieToken, candidateId)
+      const trusted = await isTrustedBrowser(sessionCookieToken, candidate.id)
       const status = trusted ? "confirmed" : "pending"
 
       const [application] = await tx
         .insert(applicationTable)
         .values({
           jobId: job.id,
-          candidateId,
+          candidateId: candidate.id,
           // Snapshot: what THIS submission said. Never auto-synced from
           // candidate, so an admin renaming the candidate won't rewrite it.
           applicantName: input.name,
@@ -434,7 +457,18 @@ export async function applyToPublicJob(
             name: input.name,
             phone: input.phone,
           })
-          .where(eq(candidateTable.id, candidateId))
+          .where(eq(candidateTable.id, candidate.id))
+      }
+
+      // Keep an unverified application-sourced candidate row in step with
+      // the latest submission — not just the application snapshot. Admin-
+      // sourced leads and already-confirmed candidates are left alone.
+      if (
+        !trusted &&
+        candidate.source === "application" &&
+        !candidate.hasConfirmedApplication
+      ) {
+        await syncUnverifiedApplicationLead(candidate, input)
       }
 
       const confirmToken = trusted
@@ -478,7 +512,7 @@ export async function applyToPublicJob(
           source: "application",
         })
         .returning()
-      return await createBornPendingOrTrusted(created.id)
+      return await createBornPendingOrTrusted(created)
     }
 
     const candidate = existingCandidate
@@ -508,7 +542,7 @@ export async function applyToPublicJob(
     if (!pair) {
       // Candidate exists (bare admin lead, or applied elsewhere) but this
       // job is new to them — same as the fresh-creation path.
-      return await createBornPendingOrTrusted(candidate.id)
+      return await createBornPendingOrTrusted(candidate)
     }
 
     const context = {
@@ -546,6 +580,11 @@ export async function applyToPublicJob(
             confirmedAt: null,
           })
           .where(eq(applicationTable.id, pair.id))
+
+        // Keep the unverified application-sourced candidate row in step
+        // with the latest submission (not just the application snapshot).
+        await syncUnverifiedApplicationLead(candidate, input)
+
         const confirmToken = await mintConfirmToken(tx, pair.id)
         return {
           outcome: "restarted",
@@ -610,6 +649,10 @@ export async function applyToPublicJob(
             })
             .where(eq(applicationTable.id, pair.id))
         }
+
+        // Keep the unverified application-sourced candidate row in step
+        // with the latest submission (not just the application snapshot).
+        await syncUnverifiedApplicationLead(candidate, input)
 
         // Rate-limit gate (see the header comment). The ledger counts
         // the confirm emails this application has ACTUALLY received and
