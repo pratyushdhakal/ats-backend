@@ -164,6 +164,19 @@ export async function notifyPublicApplication(
     // Nothing owed on settled pairs; `emailSent` is not consumed here.
     return { emailSent: true }
   }
+
+  // Receipt for an existing pair that just transitioned to confirmed via a
+  // trusted session (P7 / P9 / P11). No confirm token exists — the browser
+  // already proved the email — so we send a plain receipt with view/cancel
+  // links instead of a confirm-link email.
+  if (outcome.outcome === "confirmed_instantly") {
+    await sendApplicationReceipt(candidate, {
+      jobTitle: outcome.jobTitle,
+      organizationName: outcome.organizationName,
+      applicationId: outcome.applicationId,
+    })
+    return { emailSent: true }
+  }
   // In-window silent reuse (pending_refreshed with no mint): the last
   // delivered email's link is still live — send nothing, and never let
   // this path count as a mail source.
