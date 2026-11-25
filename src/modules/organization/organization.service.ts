@@ -60,6 +60,21 @@ export async function getOrganizations(userId: string) {
   })
 }
 
+export async function updateOrganization(
+  organizationId: string,
+  name: string
+) {
+  const [updatedOrganization] = await db
+    .update(organizationTable)
+    .set({ name })
+    .where(eq(organizationTable.id, organizationId))
+    .returning({
+      id: organizationTable.id,
+      name: organizationTable.name,
+    })
+  return updatedOrganization
+}
+
 // Mirrors hireflow's organization.getPermissions: flags derived per request
 // from membership, so the frontend can gate UI (edit name, invites,
 // member actions, danger zone, jobs, applications) without duplicating

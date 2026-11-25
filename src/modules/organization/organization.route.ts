@@ -2,9 +2,14 @@ import { Hono } from "hono"
 import { sValidator } from "@hono/standard-validator"
 import { requireAuth } from "../auth/session.middleware.js"
 import { validationHook } from "../../lib/validation-error.js"
-import { createOrganizationSchema } from "./organization.schema.js"
-import { createOrganization, getOrganizations, getOrgPermissions } from "./organization.service.js"
-import { orgUser, type OrgEnv } from "./organization.middleware.js"
+import { createOrganizationSchema, updateOrganizationSchema } from "./organization.schema.js"
+import {
+  createOrganization,
+  getOrganizations,
+  getOrgPermissions,
+  updateOrganization,
+} from "./organization.service.js"
+import { orgOwner, orgUser, type OrgEnv } from "./organization.middleware.js"
 
 // tRPC-free replacement for hireflow's
 // organization.createOrganization (used by OrganizationOnboardingForm).
@@ -57,4 +62,21 @@ export const organizationRoute = new Hono<OrgEnv>()
       200
     )
   })
+
+  // PATCH /api/organizations/:organizationId  —  update the organization name
+  // Mirrors hireflow's tRPC organization.updateOrganization (owner-only).
+  // 200 { id, name }
+  // Validation failures -> 400 { message, errors: { organizationName: { message, type } } }
+  // Unauthenticated -> 401 { message: "Unauthorized" }
+  // Non-owner / non-member -> 403
+  .patch(
+    "/:organizationId",
+    ...orgOwner,
+    sValidator("json", updateOrganizationSchema, validationHook),
+    async (c) => {
+      const membership = c.get("membership")!
+      const { organizationName } = c.req.valid("json")
+      const org = await updateOrganization(membership.organization.id, organizationName)
+      return c.json(org, 200)
+    })
 
