@@ -107,4 +107,15 @@ export function getOrgPermissions(membership: {
   }
 }
 
+export async function deleteOrganization(organizationId: string) {
+  const [deletedOrganization] = await db
+    .delete(organizationTable)
+    .where(eq(organizationTable.id, organizationId))
+    .returning({
+      id: organizationTable.id,
+      name: organizationTable.name,
+    })
+  return deletedOrganization
+}
+
 export type OrgPermissions = ReturnType<typeof getOrgPermissions>
