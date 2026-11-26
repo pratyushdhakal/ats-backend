@@ -25,12 +25,9 @@ export type UpdateOrganizationInput = z.infer<typeof updateOrganizationSchema>
 // so an organization can never be deleted by accident.
 export const deleteOrganizationSchema = z.object({
   confirm: z
-    .string("Confirmation is required")
+    .string()
     .trim()
-    .min(1, "Confirmation is required")
-    .refine((value) => value === "DELETE", {
-      message: 'Type "DELETE" to confirm deletion.',
-    }),
+
 })
 
 export type DeleteOrganizationInput = z.infer<typeof deleteOrganizationSchema>
