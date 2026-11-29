@@ -27,6 +27,10 @@ export declare function getOrganizations(userId: string): Promise<{
     role: "admin" | "user";
     updatedAt: string;
 }[]>;
+export declare function updateOrganization(organizationId: string, name: string): Promise<{
+    id: string;
+    name: string;
+}>;
 export declare function getOrgPermissions(membership: {
     role: "admin" | "user";
     userId: string;
@@ -49,4 +53,8 @@ export declare function getOrgPermissions(membership: {
     canCreateApplication: boolean;
     canShareJob: boolean;
 };
+export declare function deleteOrganization(organizationId: string): Promise<{
+    id: string;
+    name: string;
+}>;
 export type OrgPermissions = ReturnType<typeof getOrgPermissions>;

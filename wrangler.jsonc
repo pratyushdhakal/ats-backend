@@ -1,0 +1,21 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ats-backend",
+  "main": "src/worker.ts",
+  // >= 2026-08-04 enables nodejs_compat (+ nodejs_compat_populate_process_env)
+  // by default: node:crypto, ws, process.env from wrangler vars/secrets all work.
+  "compatibility_date": "2026-11-01",
+
+  // Non-secret config only. process.env is populated from these at runtime.
+  // SECRETS do NOT go here — set them with `npx wrangler secret put <NAME>`:
+  //   DATABASE_URL, BETTER_AUTH_SECRET, RESEND_API_KEY
+  "vars": {
+    // Secure cookies (public.route.ts) check NODE_ENV; wrangler also inlines
+    // process.env.NODE_ENV at build time. Belt and braces.
+    "NODE_ENV": "production"
+    // "CORS_ORIGIN": "https://<hireflow-frontend-url>",
+    // "FRONTEND_URL": "https://<hireflow-frontend-url>",
+    // "BETTER_AUTH_URL": "https://ats-backend.<your-subdomain>.workers.dev",
+    // "MAGIC_LINK_FROM": "HireFlow <onboarding@resend.dev>"
+  }
+}

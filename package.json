@@ -5,6 +5,8 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc && node scripts/copy-migrations.mjs",
     "start": "node dist/index.js",
+    "cf:dev": "wrangler dev",
+    "deploy": "wrangler deploy",
     "drizzle:generate": "drizzle-kit generate",
     "drizzle:migrate": "drizzle-kit migrate",
     "drizzle:push": "drizzle-kit push",
@@ -28,6 +30,7 @@
     "@types/ws": "^8.18.1",
     "drizzle-kit": "^0.31.9",
     "tsx": "^4.23.0",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "wrangler": "^4.169.0"
   }
 }

@@ -2,7 +2,7 @@
 
 ## Stack
 
-Hono (Node) API on `@hono/node-server`, Drizzle ORM, Neon PostgreSQL (serverless, WebSocket pool), Better Auth (magic link), Resend for email, Zod v4.
+Hono API on `@hono/node-server` (Node) with a Cloudflare Workers entry (`src/worker.ts` + `wrangler.jsonc`), Drizzle ORM, Neon PostgreSQL (serverless, WebSocket pool), Better Auth (magic link), Resend for email, Zod v4.
 
 ## Commands
 
@@ -12,6 +12,8 @@ Hono (Node) API on `@hono/node-server`, Drizzle ORM, Neon PostgreSQL (serverless
 | Build | `npm run build` (tsc + copy the .sql migrations into `dist/`) |
 | Start | `npm start` |
 | Typecheck | `npx tsc --noEmit` |
+| Workers dev | `npm run cf:dev` (wrangler dev, reads `.dev.vars` — not `.env`) |
+| Workers deploy | `npm run deploy` (secrets via `npx wrangler secret put <NAME>`) |
 | DB generate migration | `npm run drizzle:generate` |
 | DB migrate | `npm run drizzle:migrate` |
 | DB push schema | `npm run drizzle:push` |
@@ -23,6 +25,8 @@ Hono (Node) API on `@hono/node-server`, Drizzle ORM, Neon PostgreSQL (serverless
 `src/index.ts` applies any pending migration **on boot** (`src/db/migrate.ts`), so a deploy can never ship code that expects a schema the database does not have. The process refuses to serve traffic if it cannot bring the schema up to date.
 
 Why it lives here rather than in CI: this repo has no CI, no Dockerfile and no deploy pipeline that runs `drizzle-kit migrate`. Boot-time migration is the only thing that can guarantee code and schema agree.
+
+**Exception — Cloudflare Workers.** The Workers entry (`src/worker.ts`) never runs `start()`: a Worker has no filesystem to read the `.sql` folder from and boots many isolates at once, so boot-time migration is impossible there. A Workers deploy must run `npm run drizzle:migrate` from the Node side *before* `npm run deploy` (manually, or as the Workers Builds build command — see README). The Node deploy path above is unchanged.
 
 Two details that matter:
 

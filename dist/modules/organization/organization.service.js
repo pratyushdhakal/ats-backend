@@ -50,6 +50,17 @@ export async function getOrganizations(userId) {
         },
     });
 }
+export async function updateOrganization(organizationId, name) {
+    const [updatedOrganization] = await db
+        .update(organizationTable)
+        .set({ name })
+        .where(eq(organizationTable.id, organizationId))
+        .returning({
+        id: organizationTable.id,
+        name: organizationTable.name,
+    });
+    return updatedOrganization;
+}
 // Mirrors hireflow's organization.getPermissions: flags derived per request
 // from membership, so the frontend can gate UI (edit name, invites,
 // member actions, danger zone, jobs, applications) without duplicating
@@ -76,4 +87,14 @@ export function getOrgPermissions(membership) {
         // `|| isOwner` guards the degenerate owner-with-"user"-role membership.
         canShareJob: isAdmin || isOwner,
     };
+}
+export async function deleteOrganization(organizationId) {
+    const [deletedOrganization] = await db
+        .delete(organizationTable)
+        .where(eq(organizationTable.id, organizationId))
+        .returning({
+        id: organizationTable.id,
+        name: organizationTable.name,
+    });
+    return deletedOrganization;
 }

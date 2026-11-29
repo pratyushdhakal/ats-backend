@@ -167,19 +167,36 @@ export async function applyToPublicJob(slug, input, sessionCookieToken) {
                 .where(eq(candidateSessionTable.id, session.id));
             return true;
         }
+        // Sync the candidate row's name/phone from this submission when the
+        // lead is an unverified public-apply candidate. The application row
+        // already carries `applicantName` as a snapshot; this keeps the
+        // candidate table's name in step so it isn't stuck on a stale value.
+        //
+        // Scoped to `source === "application"` leads with no confirmed
+        // application: admin-created leads keep their manually-set name, and
+        // once confirmed, confirmApplication owns the profile sync.
+        async function syncUnverifiedApplicationLead(candidate, input) {
+            if (candidate.source === "application" &&
+                !candidate.hasConfirmedApplication) {
+                await tx
+                    .update(candidateTable)
+                    .set({ name: input.name, phone: input.phone })
+                    .where(eq(candidateTable.id, candidate.id));
+            }
+        }
         // Minting-is-the-email rule — see the module-level mintConfirmToken:
         // a confirm email only goes out when a token is MINTED (raw tokens
         // are never stored, so re-sending always means re-minting).
         // Fresh pair creation (candidate took from a bare row or brand-new) —
         // identical to the original flow, factored because both branches use it.
-        async function createBornPendingOrTrusted(candidateId) {
-            const trusted = await isTrustedBrowser(sessionCookieToken, candidateId);
+        async function createBornPendingOrTrusted(candidate) {
+            const trusted = await isTrustedBrowser(sessionCookieToken, candidate.id);
             const status = trusted ? "confirmed" : "pending";
             const [application] = await tx
                 .insert(applicationTable)
                 .values({
                 jobId: job.id,
-                candidateId,
+                candidateId: candidate.id,
                 // Snapshot: what THIS submission said. Never auto-synced from
                 // candidate, so an admin renaming the candidate won't rewrite it.
                 applicantName: input.name,
@@ -209,7 +226,15 @@ export async function applyToPublicJob(slug, input, sessionCookieToken) {
                     name: input.name,
                     phone: input.phone,
                 })
-                    .where(eq(candidateTable.id, candidateId));
+                    .where(eq(candidateTable.id, candidate.id));
+            }
+            // Keep an unverified application-sourced candidate row in step with
+            // the latest submission — not just the application snapshot. Admin-
+            // sourced leads and already-confirmed candidates are left alone.
+            if (!trusted &&
+                candidate.source === "application" &&
+                !candidate.hasConfirmedApplication) {
+                await syncUnverifiedApplicationLead(candidate, input);
             }
             const confirmToken = trusted
                 ? undefined
@@ -248,7 +273,7 @@ export async function applyToPublicJob(slug, input, sessionCookieToken) {
                 source: "application",
             })
                 .returning();
-            return await createBornPendingOrTrusted(created.id);
+            return await createBornPendingOrTrusted(created);
         }
         const candidate = existingCandidate;
         // The pair row, if any, is locked so concurrent submits, an eventual
@@ -270,7 +295,7 @@ export async function applyToPublicJob(slug, input, sessionCookieToken) {
         if (!pair) {
             // Candidate exists (bare admin lead, or applied elsewhere) but this
             // job is new to them — same as the fresh-creation path.
-            return await createBornPendingOrTrusted(candidate.id);
+            return await createBornPendingOrTrusted(candidate);
         }
         const context = {
             jobTitle: job.title,
@@ -287,10 +312,117 @@ export async function applyToPublicJob(slug, input, sessionCookieToken) {
                     applicationId: pair.id,
                     canManage: await isTrustedBrowser(sessionCookieToken, candidate.id),
                 };
-            case "declined":
-                // Explicit opt-out stays locked; admin re-link is the unlock.
-                return { outcome: "declined", status: "declined", ...context };
+            case "declined": {
+                // A declined row is revivable through the public apply flow:
+                //   - no session: recycle to pending, re-snapshot, re-mint + re-email (P8)
+                //   - trusted session: revive straight to confirmed, no email (P9)
+                const trusted = await isTrustedBrowser(sessionCookieToken, candidate.id);
+                if (trusted) {
+                    const now = new Date().toISOString();
+                    await tx
+                        .update(applicationTable)
+                        .set({
+                        applicantName: input.name,
+                        applicantPhone: input.phone,
+                        resume: input.resume ?? null,
+                        notes: input.notes ?? null,
+                        confirmationStatus: "confirmed",
+                        confirmedAt: now,
+                    })
+                        .where(eq(applicationTable.id, pair.id));
+                    await tx
+                        .update(candidateTable)
+                        .set({ hasConfirmedApplication: true, name: input.name, phone: input.phone })
+                        .where(eq(candidateTable.id, candidate.id));
+                    return {
+                        outcome: "confirmed_instantly",
+                        status: "confirmed",
+                        ...context,
+                        applicationId: pair.id,
+                        canManage: true,
+                    };
+                }
+                // Recycle to pending and apply the same snapshot + profile-sync
+                // treatment as the pending arm.
+                await tx
+                    .update(applicationTable)
+                    .set({
+                    applicantName: input.name,
+                    applicantPhone: input.phone,
+                    resume: input.resume ?? null,
+                    notes: input.notes ?? null,
+                    confirmationStatus: "pending",
+                    confirmedAt: null,
+                })
+                    .where(eq(applicationTable.id, pair.id));
+                await syncUnverifiedApplicationLead(candidate, input);
+                // Same rate-limit gate as the pending arm: cap spent -> limit_reached,
+                // floor running -> silent reuse (old link still works), otherwise
+                // mint + email a fresh link.
+                const ledger = await confirmEmailLedger(tx, pair.id);
+                if (ledger.capReached) {
+                    return {
+                        outcome: "pending_refreshed",
+                        status: "pending",
+                        snapshotChanged: true,
+                        ...context,
+                        applicationId: pair.id,
+                        canManage: false,
+                        resendLimitReached: true,
+                        resendRetryAfterSeconds: ledger.capRetryAfterSeconds,
+                    };
+                }
+                if (ledger.floorRemainingMs > 0) {
+                    return {
+                        outcome: "pending_refreshed",
+                        status: "pending",
+                        snapshotChanged: true,
+                        ...context,
+                        resendCooldownSeconds: Math.ceil(ledger.floorRemainingMs / 1000),
+                        applicationId: pair.id,
+                        canManage: false,
+                    };
+                }
+                const confirmToken = await mintConfirmToken(tx, pair.id);
+                return {
+                    outcome: "restarted",
+                    status: "pending",
+                    snapshotChanged: true,
+                    ...context,
+                    applicationId: pair.id,
+                    canManage: false,
+                    confirmToken,
+                    resendCooldownSeconds: Math.ceil(CONFIRM_RESEND_FLOOR_MS / 1000),
+                };
+            }
             case "expired": {
+                // A trusted browser already proved this email, so an expired row
+                // can be revived straight to confirmed — no email, no token (P11).
+                if (await isTrustedBrowser(sessionCookieToken, candidate.id)) {
+                    const now = new Date().toISOString();
+                    await tx
+                        .update(applicationTable)
+                        .set({
+                        applicantName: input.name,
+                        applicantPhone: input.phone,
+                        resume: input.resume ?? null,
+                        notes: input.notes ?? null,
+                        confirmationStatus: "confirmed",
+                        confirmedAt: now,
+                    })
+                        .where(eq(applicationTable.id, pair.id));
+                    await tx
+                        .update(candidateTable)
+                        .set({ hasConfirmedApplication: true, name: input.name, phone: input.phone })
+                        .where(eq(candidateTable.id, candidate.id));
+                    return {
+                        outcome: "confirmed_instantly",
+                        status: "confirmed",
+                        ...context,
+                        applicationId: pair.id,
+                        canManage: true,
+                    };
+                }
                 // Window lapsed — restart, not rejection. The same row recycles
                 // back to pending; the fresh submission becomes the snapshot.
                 await tx
@@ -304,6 +436,9 @@ export async function applyToPublicJob(slug, input, sessionCookieToken) {
                     confirmedAt: null,
                 })
                     .where(eq(applicationTable.id, pair.id));
+                // Keep the unverified application-sourced candidate row in step
+                // with the latest submission (not just the application snapshot).
+                await syncUnverifiedApplicationLead(candidate, input);
                 const confirmToken = await mintConfirmToken(tx, pair.id);
                 return {
                     outcome: "restarted",
@@ -340,7 +475,7 @@ export async function applyToPublicJob(slug, input, sessionCookieToken) {
                         .where(eq(candidateTable.id, candidate.id));
                     // Upgraded BY a trusted session — this browser owns the row.
                     return {
-                        outcome: "already_confirmed",
+                        outcome: "confirmed_instantly",
                         status: "confirmed",
                         ...context,
                         applicationId: pair.id,
@@ -364,6 +499,9 @@ export async function applyToPublicJob(slug, input, sessionCookieToken) {
                     })
                         .where(eq(applicationTable.id, pair.id));
                 }
+                // Keep the unverified application-sourced candidate row in step
+                // with the latest submission (not just the application snapshot).
+                await syncUnverifiedApplicationLead(candidate, input);
                 // Rate-limit gate (see the header comment). The ledger counts
                 // the confirm emails this application has ACTUALLY received and
                 // answers two questions:

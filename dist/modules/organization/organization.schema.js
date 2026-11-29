@@ -6,3 +6,18 @@ export const createOrganizationSchema = z.object({
         .min(2, "Organization name must be at least 2 characters")
         .max(150, "Organization name must be at most 150 characters"),
 });
+export const updateOrganizationSchema = z.object({
+    organizationName: z
+        .string("Organization name is required")
+        .trim()
+        .min(2, "Organization name must be at least 2 characters")
+        .max(150, "Organization name must be at most 150 characters"),
+});
+// Body required to confirm an organization deletion. The client must send
+// `{ confirm: "DELETE" }`; anything missing or different is rejected with 400
+// so an organization can never be deleted by accident.
+export const deleteOrganizationSchema = z.object({
+    confirm: z
+        .string()
+        .trim()
+});

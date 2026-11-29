@@ -88,4 +88,86 @@ export declare const organizationRoute: import("hono/hono-base").HonoBase<OrgEnv
             };
         };
     };
+} & {
+    "/:organizationId": {
+        $patch: {
+            output: {
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
+            };
+            outputFormat: "json";
+            status: 400;
+            input: {
+                json: {
+                    organizationName: string;
+                };
+            } & {
+                param: {
+                    organizationId: string;
+                };
+            };
+        } | {
+            output: {
+                id: string;
+                name: string;
+            };
+            outputFormat: "json";
+            status: 200;
+            input: {
+                json: {
+                    organizationName: string;
+                };
+            } & {
+                param: {
+                    organizationId: string;
+                };
+            };
+        };
+    };
+} & {
+    "/:organizationId": {
+        $delete: {
+            output: {
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
+            };
+            outputFormat: "json";
+            status: 400;
+            input: {
+                json: {
+                    confirm: string;
+                };
+            } & {
+                param: {
+                    organizationId: string;
+                };
+            };
+        } | {
+            output: {
+                id: string;
+                name: string;
+            };
+            outputFormat: "json";
+            status: 200;
+            input: {
+                json: {
+                    confirm: string;
+                };
+            } & {
+                param: {
+                    organizationId: string;
+                };
+            };
+        };
+    };
 }, "/", "/:organizationId">;

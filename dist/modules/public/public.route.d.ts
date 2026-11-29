@@ -138,7 +138,7 @@ export declare const publicRoute: import("hono/hono-base").HonoBase<import("hono
             };
         } | {
             output: {
-                outcome: "already_confirmed";
+                outcome: "already_confirmed" | "confirmed_instantly";
                 status: "confirmed";
                 jobTitle: string;
                 organizationName: string;

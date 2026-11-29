@@ -58,6 +58,13 @@ export type PublicApplyResult = {
     applicationId: string;
     canManage: boolean;
 } | {
+    outcome: "confirmed_instantly";
+    status: "confirmed";
+    jobTitle: string;
+    organizationName: string;
+    applicationId: string;
+    canManage: boolean;
+} | {
     outcome: "declined";
     status: "declined";
     jobTitle: string;
