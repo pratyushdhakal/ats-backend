@@ -24,7 +24,7 @@ export function getMagicLinkEmailHtml(url) {
 </tr>
 </table>
 <p style="font-size: 14px; line-height: 20px; color: #6b7280; margin-top: 16px; margin-bottom: 8px; font-family: Arial, Helvetica, sans-serif;">If you didn&apos;t request this, you can safely ignore this email.</p>
-<p style="font-size: 14px; line-height: 20px; color: #6b7280; margin-top: 0; margin-bottom: 0; font-family: Arial, Helvetica, sans-serif;">This link will expire in 5 minutes.</p>
+<p style="font-size: 14px; line-height: 20px; color: #6b7280; margin-top: 0; margin-bottom: 0; font-family: Arial, Helvetica, sans-serif;">This link will expire in 15 minutes.</p>
 </td>
 </tr>
 </table>
@@ -35,5 +35,5 @@ export function getMagicLinkEmailHtml(url) {
 </html>`;
 }
 export function getMagicLinkEmailText(url) {
-    return `Sign in to HireFlow\n\nClick the link below to sign in:\n${url}\n\nIf you didn't request this, ignore this email. Link expires in 5 minutes.`;
+    return `Sign in to HireFlow\n\nClick the link below to sign in:\n${url}\n\nIf you didn't request this, ignore this email. Link expires in 15 minutes.`;
 }

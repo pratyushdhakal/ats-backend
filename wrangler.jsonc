@@ -12,10 +12,18 @@
   "vars": {
     // Secure cookies (public.route.ts) check NODE_ENV; wrangler also inlines
     // process.env.NODE_ENV at build time. Belt and braces.
-    "NODE_ENV": "production"
-    // "CORS_ORIGIN": "https://<hireflow-frontend-url>",
-    // "FRONTEND_URL": "https://<hireflow-frontend-url>",
-    // "BETTER_AUTH_URL": "https://ats-backend.<your-subdomain>.workers.dev",
-    // "MAGIC_LINK_FROM": "HireFlow <onboarding@resend.dev>"
+    "NODE_ENV": "production",
+    // THIS backend's public origin — Better Auth builds magic-link verify URLs
+    // from it (auth.ts `baseURL`). Must be the Worker's URL, never the frontend.
+    "BETTER_AUTH_URL": "https://ats-backend.pratyushdhakal-personal-2c5.workers.dev",
+    // Deployed frontend FIRST: it is the canonical public app, so it is also
+    // the fallback FRONTEND_URL when no Origin is present.
+    "CORS_ORIGIN": "https://hireflow-rho-inky.vercel.app,http://localhost:3000",
+    "FRONTEND_URL": "https://hireflow-rho-inky.vercel.app",
+    // "From" header on every outgoing email (magic links + applicant emails).
+    // This is the Resend onboarding sender — it only delivers to YOUR OWN inbox
+    // until you verify a real domain in Resend (~$10/yr domain). When you do,
+    // change it to e.g. "HireFlow <noreply@yourdomain.com>" and redeploy.
+    "MAGIC_LINK_FROM": "HireFlow <onboarding@resend.dev>"
   }
 }

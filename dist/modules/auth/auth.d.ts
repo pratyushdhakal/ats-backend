@@ -1,7 +1,16 @@
 export declare const auth: import("better-auth").Auth<{
-    baseURL: string;
+    baseURL: string | undefined;
     secret: string | undefined;
     trustedOrigins: string[];
+    advanced: {
+        useSecureCookies: boolean;
+        defaultCookieAttributes: {
+            sameSite: "lax";
+        };
+        ipAddress: {
+            ipAddressHeaders: string[];
+        };
+    };
     session: {
         expiresIn: number;
         updateAge: number;

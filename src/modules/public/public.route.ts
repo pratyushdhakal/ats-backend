@@ -116,6 +116,15 @@ const SESSION_REQUIRED_MESSAGE =
 
 const SESSION_COOKIE = "hf_candidate_session"
 
+// Cloudflare Workers are always served over https, but process.env.NODE_ENV may
+// not reflect that under wrangler dev, so fall back to the runtime check.
+const isCloudflareWorkers =
+  globalThis.navigator?.userAgent === "Cloudflare-Workers"
+const secureCookies =
+  process.env.NODE_ENV === "production" ||
+  (isCloudflareWorkers &&
+    !(process.env.BETTER_AUTH_URL ?? "").startsWith("http://"))
+
 // The one error shape every "this application expired" answer uses.
 // Returned directly (not thrown) because the global onError handler
 // rebuilds HTTPException bodies as `{ message }` and would drop the
@@ -473,7 +482,7 @@ export const publicRoute = new Hono()
       setCookie(c, SESSION_COOKIE, result.sessionToken, {
         httpOnly: true,
         sameSite: "Lax",
-        secure: process.env.NODE_ENV === "production",
+        secure: secureCookies,
         path: "/",
         maxAge: CANDIDATE_SESSION_TTL_SECONDS,
       })
@@ -654,7 +663,7 @@ export const publicRoute = new Hono()
       setCookie(c, SESSION_COOKIE, result.sessionToken, {
         httpOnly: true,
         sameSite: "Lax",
-        secure: process.env.NODE_ENV === "production",
+        secure: secureCookies,
         path: "/",
         maxAge: CANDIDATE_SESSION_TTL_SECONDS,
       })

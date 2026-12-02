@@ -2,7 +2,7 @@ import "dotenv/config"
 import { serve } from "@hono/node-server"
 import { app } from "./app.js"
 import type { AppType } from "./app.js"
-import { pool } from "./db/index.js"
+import { closeDb } from "./db/index.js"
 import { runMigrations } from "./db/migrate.js"
 
 export { app }
@@ -43,8 +43,7 @@ async function start() {
       if (shuttingDown) return
       shuttingDown = true
       server.close(() => {
-        pool
-          .end()
+        closeDb()
           .catch((err) => console.error("[db] error draining pool", err))
           .finally(() => process.exit(0))
       })

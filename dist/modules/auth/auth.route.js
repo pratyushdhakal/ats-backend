@@ -3,9 +3,10 @@ import { auth } from "./auth.js";
 import { sValidator } from "@hono/standard-validator";
 import { loginSchema, registerSchema, isSafeRedirect } from "./auth.schema.js";
 import { validationHook } from "../../lib/validation-error.js";
+import { frontendUrl } from "../../lib/frontend.js";
 // Where the browser lands after the magic link is verified.
 // Must stay in sync with CORS_ORIGIN / better-auth trustedOrigins.
-const frontendBase = (process.env.CORS_ORIGIN ?? "http://localhost:3000").replace(/\/+$/, "");
+const frontendBase = frontendUrl;
 export const authRoute = new Hono()
     .post("/login", sValidator("json", loginSchema, validationHook), async (c) => {
     const { email, callbackURL } = c.req.valid("json");

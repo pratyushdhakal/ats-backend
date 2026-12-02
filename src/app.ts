@@ -1,5 +1,5 @@
 import { Hono } from "hono"
-import { db } from "./db/index.js"
+import { db, requestDb } from "./db/index.js"
 import { cors } from "hono/cors"
 import { authRoute } from "./modules/auth/auth.route.js"
 import { userRoute } from "./modules/user/user.route.js"
@@ -12,8 +12,11 @@ import { requireAuth, type AuthEnv } from "./modules/auth/session.middleware.js"
 import { HTTPException } from "hono/http-exception"
 import { APIError } from "better-auth/api"
 import { logger } from "hono/logger"
+import { frontendOrigins } from "./lib/frontend.js"
 
-const corsOrigin = process.env.CORS_ORIGIN ?? "http://localhost:3000"
+// An array, not the raw env string: Hono matches an origin exactly against a
+// string, so "http://a,http://b" would never match either caller.
+const corsOrigins = frontendOrigins
 
 // Chain every route call so TypeScript accumulates the route schema.
 // Detached `app.route(...)` / `app.get(...)` statements discard their
@@ -31,11 +34,24 @@ export const app = new Hono<AuthEnv>()
     console.error(err)
     return c.json({ message: "Internal server error" }, 500)
   })
+  // Workers: every request gets its own DB instance — Cloudflare rejects any
+  // I/O (e.g. a Neon WebSocket) created in one request and reused by another,
+  // which is what made ~25% of requests fail with a bare 500. Node skips this
+  // and keeps the shared process-wide pool (see src/db/index.ts).
+  .use("*", async (_c, next) => {
+    if (!requestDb.enabled) return next()
+    const instance = requestDb.create(process.env.DATABASE_URL!)
+    try {
+      await requestDb.run(instance, () => next())
+    } finally {
+      await requestDb.close(instance)
+    }
+  })
   .use("*", logger())
   .use(
     "/*",
     cors({
-      origin: corsOrigin,
+      origin: corsOrigins,
       allowHeaders: ["Content-Type", "Authorization"],
       allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
       credentials: true,
