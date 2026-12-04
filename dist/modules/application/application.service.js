@@ -2,7 +2,7 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 import { db } from "../../db/index.js";
 import { applicationTable, candidateTable, jobTable, } from "../../db/schema.js";
 // Minimal DTO: what hireflow uses today plus the two fields the upcoming
-// application details view needs (resume, source). Notes stay server-side.
+// application details view needs (resumeKey, source). Notes stay server-side.
 // List table (applications-table.tsx): job.id + candidate.id (row key),
 // candidate.name/email, job.title, status, createdAt.
 // Link dialogs (link-candidate/job-dialog.tsx): data.candidate.name,
@@ -15,7 +15,7 @@ export function toApplicationSummary(application, job, candidate) {
         id: application.id,
         status: application.status,
         source: application.source,
-        resume: application.resume,
+        resumeKey: application.resumeKey,
         createdAt: application.createdAt,
         job: { id: job.id, title: job.title },
         candidate: {
@@ -70,7 +70,10 @@ export async function createApplication(organizationId, input) {
                 // public submission already stored (its applicant snapshot).
                 status: input.status,
                 notes: input.notes ?? existing.notes,
-                resume: input.resume ?? existing.resume,
+                resumeKey: input.resumeKey ?? existing.resumeKey,
+                resumeFileName: input.resumeKey
+                    ? (input.resumeFileName ?? null)
+                    : existing.resumeFileName,
                 confirmationStatus: "confirmed",
                 confirmedAt: new Date().toISOString(),
             })
@@ -120,7 +123,8 @@ export async function createApplication(organizationId, input) {
             applicantPhone: candidate.phone,
             status: input.status,
             notes: input.notes ?? null,
-            resume: input.resume ?? null,
+            resumeKey: input.resumeKey ?? null,
+            resumeFileName: input.resumeKey ? (input.resumeFileName ?? null) : null,
             source: "admin",
             confirmationStatus: "confirmed",
             confirmedAt: new Date().toISOString(),
@@ -162,6 +166,22 @@ export async function getApplications(organizationId, filter) {
         : undefined))
         .orderBy(desc(applicationTable.createdAt), desc(applicationTable.id));
     return rows.map(({ application, job, candidate }) => toApplicationSummary(application, job, candidate));
+}
+// Resume download lookup. Application has no organizationId of its own, so
+// scope through the job parent (same rule as the list). An id belonging to
+// another org returns null, so the route 404s without leaking existence.
+export async function getApplicationResume(organizationId, applicationId) {
+    const [row] = await db
+        .select({
+        applicantName: applicationTable.applicantName,
+        resumeKey: applicationTable.resumeKey,
+        resumeFileName: applicationTable.resumeFileName,
+    })
+        .from(applicationTable)
+        .innerJoin(jobTable, eq(applicationTable.jobId, jobTable.id))
+        .where(and(eq(applicationTable.id, applicationId), eq(jobTable.organizationId, organizationId)))
+        .limit(1);
+    return row ?? null;
 }
 // Org-scoped hard delete. Application has no organizationId of its own, so
 // scope through the job parent (same rule as getApplications: both parents

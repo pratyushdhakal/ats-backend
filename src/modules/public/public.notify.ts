@@ -157,6 +157,11 @@ export async function notifyPublicApplication(
   outcome: PublicApplyResult,
   candidate: ConfirmEmailCandidate
 ): Promise<{ emailSent: boolean }> {
+  // Rejected before any write; the route answers 400 without notifying.
+  if (outcome.outcome === "invalid_resume") {
+    return { emailSent: true }
+  }
+
   if (
     outcome.outcome === "already_confirmed" ||
     outcome.outcome === "declined"

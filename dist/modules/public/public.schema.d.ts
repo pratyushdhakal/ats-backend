@@ -3,8 +3,9 @@ export declare const publicApplySchema: z.ZodObject<{
     name: z.ZodString;
     email: z.ZodEmail;
     phone: z.ZodString;
-    resume: z.ZodPipe<z.ZodOptional<z.ZodNullable<z.ZodString>>, z.ZodTransform<string | null, string | null | undefined>>;
     notes: z.ZodPipe<z.ZodOptional<z.ZodNullable<z.ZodString>>, z.ZodTransform<string | null, string | null | undefined>>;
+    resumeKey: z.ZodPipe<z.ZodOptional<z.ZodNullable<z.ZodString>>, z.ZodTransform<string | null, string | null | undefined>>;
+    resumeFileName: z.ZodPipe<z.ZodOptional<z.ZodNullable<z.ZodString>>, z.ZodTransform<string | null | undefined, string | null | undefined>>;
 }, z.core.$strip>;
 export type PublicApplyInput = z.infer<typeof publicApplySchema>;
 export declare const publicSlugParamSchema: z.ZodObject<{
@@ -25,7 +26,8 @@ export declare const publicApplyResendSchema: z.ZodObject<{
 export declare const candidateApplicationUpdateSchema: z.ZodObject<{
     name: z.ZodOptional<z.ZodString>;
     phone: z.ZodOptional<z.ZodString>;
-    resume: z.ZodPipe<z.ZodOptional<z.ZodNullable<z.ZodString>>, z.ZodTransform<string | null | undefined, string | null | undefined>>;
     notes: z.ZodPipe<z.ZodOptional<z.ZodNullable<z.ZodString>>, z.ZodTransform<string | null | undefined, string | null | undefined>>;
+    resumeKey: z.ZodPipe<z.ZodOptional<z.ZodNullable<z.ZodString>>, z.ZodTransform<string | null | undefined, string | null | undefined>>;
+    resumeFileName: z.ZodPipe<z.ZodOptional<z.ZodNullable<z.ZodString>>, z.ZodTransform<string | null | undefined, string | null | undefined>>;
 }, z.core.$strip>;
 export type CandidateApplicationUpdateInput = z.infer<typeof candidateApplicationUpdateSchema>;

@@ -1,0 +1,1 @@
+ALTER TABLE "application" ADD COLUMN "resume_file_name" varchar(255);

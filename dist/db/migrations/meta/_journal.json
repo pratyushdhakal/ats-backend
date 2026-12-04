@@ -120,6 +120,27 @@
       "when": 1794484942372,
       "tag": "0016_safe_moondragon",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796177863316,
+      "tag": "0017_hard_carmella_unuscione",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796204988715,
+      "tag": "0018_black_payback",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796295069126,
+      "tag": "0019_past_centennial",
+      "breakpoints": true
     }
   ]
 }

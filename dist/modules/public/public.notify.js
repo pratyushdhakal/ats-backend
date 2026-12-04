@@ -121,6 +121,10 @@ export async function sendApplicationReceipt(candidate, ctx) {
 //   already_confirmed / declined -> nothing: repeat submits on a settled
 //                          pair must not be repeatable mail sources
 export async function notifyPublicApplication(outcome, candidate) {
+    // Rejected before any write; the route answers 400 without notifying.
+    if (outcome.outcome === "invalid_resume") {
+        return { emailSent: true };
+    }
     if (outcome.outcome === "already_confirmed" ||
         outcome.outcome === "declined") {
         // Nothing owed on settled pairs; `emailSent` is not consumed here.

@@ -3,13 +3,25 @@ import { auth } from "./auth.js";
 import { sValidator } from "@hono/standard-validator";
 import { loginSchema, registerSchema, isSafeRedirect } from "./auth.schema.js";
 import { validationHook } from "../../lib/validation-error.js";
-import { frontendUrl } from "../../lib/frontend.js";
-// Where the browser lands after the magic link is verified.
-// Must stay in sync with CORS_ORIGIN / better-auth trustedOrigins.
-const frontendBase = frontendUrl;
+import { frontendOrigins, frontendUrl } from "../../lib/frontend.js";
+// One API serves several frontends (the deployed app AND localhost against the
+// deployed API). A magic link must return to the frontend that asked for it —
+// a single FRONTEND_URL sends half the users to a domain that is not running
+// for them. The browser sends Origin on the POST that requests the link, and
+// we only trust it if it is on the allow-list, so this can never be an open
+// redirect built from a spoofed header.
+//
+// Falls back to FRONTEND_URL for callers with no Origin (curl, server-side).
+function frontendForRequest(c) {
+    const origin = c.req.header("origin");
+    if (origin && frontendOrigins.includes(origin))
+        return origin;
+    return frontendUrl;
+}
 export const authRoute = new Hono()
     .post("/login", sValidator("json", loginSchema, validationHook), async (c) => {
     const { email, callbackURL } = c.req.valid("json");
+    const frontendBase = frontendForRequest(c);
     const safe = callbackURL && isSafeRedirect(callbackURL) ? callbackURL : "/home";
     const result = await auth.api.signInMagicLink({
         body: {
@@ -24,6 +36,7 @@ export const authRoute = new Hono()
 })
     .post("/register", sValidator("json", registerSchema, validationHook), async (c) => {
     const { email, name, callbackURL } = c.req.valid("json");
+    const frontendBase = frontendForRequest(c);
     const safe = callbackURL && isSafeRedirect(callbackURL) ? callbackURL : "/home";
     const result = await auth.api.signInMagicLink({
         body: {

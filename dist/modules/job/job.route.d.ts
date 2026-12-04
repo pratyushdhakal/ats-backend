@@ -82,7 +82,7 @@ export declare const jobRoute: import("hono/hono-base").HonoBase<OrgEnv, {
                     id: string;
                     status: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening";
                     source: "admin" | "application" | "import";
-                    resume: string | null;
+                    resumeKey: string | null;
                     createdAt: string;
                     job: {
                         id: string;

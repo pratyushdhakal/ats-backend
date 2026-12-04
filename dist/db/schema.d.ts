@@ -721,8 +721,8 @@ export declare const applicationTable: import("drizzle-orm/pg-core").PgTableWith
         }, {}, {
             length: 32;
         }>;
-        resume: import("drizzle-orm/pg-core").PgColumn<{
-            name: "resume";
+        resumeKey: import("drizzle-orm/pg-core").PgColumn<{
+            name: "resume_key";
             tableName: "application";
             dataType: "string";
             columnType: "PgText";
@@ -738,6 +738,25 @@ export declare const applicationTable: import("drizzle-orm/pg-core").PgTableWith
             identity: undefined;
             generated: undefined;
         }, {}, {}>;
+        resumeFileName: import("drizzle-orm/pg-core").PgColumn<{
+            name: "resume_file_name";
+            tableName: "application";
+            dataType: "string";
+            columnType: "PgVarchar";
+            data: string;
+            driverParam: string;
+            notNull: false;
+            hasDefault: false;
+            isPrimaryKey: false;
+            isAutoincrement: false;
+            hasRuntimeDefault: false;
+            enumValues: [string, ...string[]];
+            baseColumn: never;
+            identity: undefined;
+            generated: undefined;
+        }, {}, {
+            length: 255;
+        }>;
         notes: import("drizzle-orm/pg-core").PgColumn<{
             name: "notes";
             tableName: "application";

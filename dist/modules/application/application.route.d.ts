@@ -6,7 +6,7 @@ export declare const applicationRoute: import("hono/hono-base").HonoBase<OrgEnv,
                 id: string;
                 status: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening";
                 source: "admin" | "application" | "import";
-                resume: string | null;
+                resumeKey: string | null;
                 createdAt: string;
                 job: {
                     id: string;
@@ -70,7 +70,8 @@ export declare const applicationRoute: import("hono/hono-base").HonoBase<OrgEnv,
                     candidateId: string;
                     status?: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening" | undefined;
                     notes?: string | null | undefined;
-                    resume?: string | null | undefined;
+                    resumeKey?: string | null | undefined;
+                    resumeFileName?: string | null | undefined;
                 };
             };
         } | {
@@ -85,7 +86,8 @@ export declare const applicationRoute: import("hono/hono-base").HonoBase<OrgEnv,
                     candidateId: string;
                     status?: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening" | undefined;
                     notes?: string | null | undefined;
-                    resume?: string | null | undefined;
+                    resumeKey?: string | null | undefined;
+                    resumeFileName?: string | null | undefined;
                 };
             };
         } | {
@@ -93,7 +95,7 @@ export declare const applicationRoute: import("hono/hono-base").HonoBase<OrgEnv,
                 id: string;
                 status: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening";
                 source: "admin" | "application" | "import";
-                resume: string | null;
+                resumeKey: string | null;
                 createdAt: string;
                 job: {
                     id: string;
@@ -109,7 +111,7 @@ export declare const applicationRoute: import("hono/hono-base").HonoBase<OrgEnv,
                 id: string;
                 status: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening";
                 source: "admin" | "application" | "import";
-                resume: string | null;
+                resumeKey: string | null;
                 createdAt: string;
                 job: {
                     id: string;
@@ -130,7 +132,8 @@ export declare const applicationRoute: import("hono/hono-base").HonoBase<OrgEnv,
                     candidateId: string;
                     status?: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening" | undefined;
                     notes?: string | null | undefined;
-                    resume?: string | null | undefined;
+                    resumeKey?: string | null | undefined;
+                    resumeFileName?: string | null | undefined;
                 };
             };
         };
@@ -159,7 +162,7 @@ export declare const applicationRoute: import("hono/hono-base").HonoBase<OrgEnv,
                 id: string;
                 status: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening";
                 source: "admin" | "application" | "import";
-                resume: string | null;
+                resumeKey: string | null;
                 createdAt: string;
                 job: {
                     id: string;
@@ -180,4 +183,34 @@ export declare const applicationRoute: import("hono/hono-base").HonoBase<OrgEnv,
             };
         };
     };
-}, "/", "/:applicationId">;
+} & {
+    "/:applicationId/resume": {
+        $get: {
+            output: {};
+            outputFormat: string;
+            status: import("hono/utils/http-status").StatusCode;
+            input: {
+                param: {
+                    applicationId: string;
+                };
+            };
+        } | {
+            output: {
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
+            };
+            outputFormat: "json";
+            status: 400;
+            input: {
+                param: {
+                    applicationId: string;
+                };
+            };
+        };
+    };
+}, "/", "/:applicationId/resume">;

@@ -4,7 +4,7 @@ export declare function toApplicationSummary(application: typeof applicationTabl
     id: string;
     status: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening";
     source: "admin" | "application" | "import";
-    resume: string | null;
+    resumeKey: string | null;
     createdAt: string;
     job: {
         id: string;
@@ -20,7 +20,7 @@ export declare function createApplication(organizationId: string, input: CreateA
     id: string;
     status: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening";
     source: "admin" | "application" | "import";
-    resume: string | null;
+    resumeKey: string | null;
     createdAt: string;
     job: {
         id: string;
@@ -43,7 +43,7 @@ export declare function createApplication(organizationId: string, input: CreateA
     id: string;
     status: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening";
     source: "admin" | "application" | "import";
-    resume: string | null;
+    resumeKey: string | null;
     createdAt: string;
     job: {
         id: string;
@@ -67,7 +67,7 @@ export declare function getApplications(organizationId: string, filter: GetAppli
     id: string;
     status: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening";
     source: "admin" | "application" | "import";
-    resume: string | null;
+    resumeKey: string | null;
     createdAt: string;
     job: {
         id: string;
@@ -81,11 +81,16 @@ export declare function getApplications(organizationId: string, filter: GetAppli
 }[]>;
 export type ApplicationList = Awaited<ReturnType<typeof getApplications>>;
 export type ApplicationWithRelations = ApplicationList[number];
+export declare function getApplicationResume(organizationId: string, applicationId: string): Promise<{
+    applicantName: string;
+    resumeKey: string | null;
+    resumeFileName: string | null;
+}>;
 export declare function deleteApplication(organizationId: string, applicationId: string): Promise<{
     id: string;
     status: "applied" | "hired" | "interview" | "offer" | "rejected" | "screening";
     source: "admin" | "application" | "import";
-    resume: string | null;
+    resumeKey: string | null;
     createdAt: string;
     job: {
         id: string;

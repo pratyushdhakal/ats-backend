@@ -6,7 +6,7 @@ import { db } from "../../db/index.js";
 import * as schema from "../../db/schema.js";
 import { resend } from "../../lib/email.js";
 import { frontendOrigins, frontendUrl } from "../../lib/frontend.js";
-import { getMagicLinkEmailHtml, getMagicLinkEmailText } from "../../lib/magic-link-email.js";
+import { getMagicLinkEmailHtml, getMagicLinkEmailText, } from "../../lib/magic-link-email.js";
 import { deleteMagicLinkTokens, findUserByEmail } from "./auth.service.js";
 // The browser never talks to this API directly: the frontend proxies /api/*
 // through its own origin (HireFlow next.config.mjs), so every response that
@@ -16,14 +16,21 @@ import { deleteMagicLinkTokens, findUserByEmail } from "./auth.service.js";
 // Chrome third-party-cookie blocking, and *.workers.dev being on the public
 // suffix list so a cookie can never be shared with it).
 //
-// On Cloudflare Workers we can't always trust process.env to be populated at
-// module-evaluation time (vars/secrets arrive through the binding), so treat
-// the Workers runtime itself as "production-ish": only fall back to Lax when
-// BETTER_AUTH_URL is explicitly an http:// URL (i.e. local wrangler dev).
-const isCloudflareWorkers = globalThis.navigator?.userAgent === "Cloudflare-Workers";
-const servedOverHttps = isCloudflareWorkers
-    ? !(process.env.BETTER_AUTH_URL ?? "").startsWith("http://")
-    : (process.env.BETTER_AUTH_URL ?? "").startsWith("https://");
+// The Secure flag / __Secure- prefix must match the origin that will STORE the
+// cookie — the frontend — not this API's origin. The frontend proxies /api/*
+// through its own host (see the comment block above), so a cookie minted by
+// https://ats-backend.…workers.dev is handed to the browser by
+// http://localhost:3000 while developing locally.
+//
+// Deriving this from BETTER_AUTH_URL made the deployed Worker emit
+// `__Secure-better-auth.session_token; Secure` over plain http://localhost.
+// Chrome tolerates that on localhost; other browsers drop the cookie outright,
+// which looks exactly like "the magic link verified but /home still says
+// logged out". FRONTEND_URL already decides where magic links point, so the
+// cookie's security travels with it: https frontend -> Secure cookie, http
+// frontend (local against the deployed API) -> plain cookie that every browser
+// stores.
+const servedOverHttps = frontendUrl.startsWith("https://");
 // Frontend origins allowed to make credentialed requests. Supports a
 // comma-separated list in CORS_ORIGIN so a single deploy can serve more than
 // one frontend (e.g. preview + prod) without code changes.
@@ -100,10 +107,29 @@ export const auth = betterAuth({
                 // The page MUST exist on the frontend — if it does not, every link in
                 // every email 404s, which is exactly what happened before.
                 const parsed = new URL(url);
-                const linkUrl = new URL("/auth/verify", frontendUrl);
-                linkUrl.searchParams.set("token", parsed.searchParams.get("token") ?? token);
+                // The verify page has to live on the frontend that asked for the link:
+                // the deployed app and a localhost frontend are different sites with
+                // different cookies, so a link minted for one 404s (or signs the user
+                // into the wrong host) on the other. auth.route.ts fills callbackURL
+                // with the request's (allow-listed) Origin, so read the origin back
+                // from it instead of hard-coding FRONTEND_URL.
                 const cb = parsed.searchParams.get("callbackURL");
                 const ecb = parsed.searchParams.get("errorCallbackURL");
+                const linkUrl = new URL("/auth/verify", frontendUrl);
+                if (cb) {
+                    try {
+                        const origin = new URL(cb).origin;
+                        if (frontendOrigins.includes(origin)) {
+                            const frontend = new URL(origin);
+                            linkUrl.protocol = frontend.protocol;
+                            linkUrl.host = frontend.host;
+                        }
+                    }
+                    catch {
+                        // Relative or malformed callbackURL: keep the FRONTEND_URL base.
+                    }
+                }
+                linkUrl.searchParams.set("token", parsed.searchParams.get("token") ?? token);
                 if (cb)
                     linkUrl.searchParams.set("callbackURL", cb);
                 if (ecb)

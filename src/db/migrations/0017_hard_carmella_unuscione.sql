@@ -1,0 +1,1 @@
+ALTER TABLE "application" ADD COLUMN "resume_key" text;

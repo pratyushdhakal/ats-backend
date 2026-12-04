@@ -108,7 +108,11 @@ export const applicationTable = pgTable("application", {
     applicantName: varchar("applicant_name", { length: 255 }).notNull(),
     applicantEmail: varchar("applicant_email", { length: 255 }).notNull(),
     applicantPhone: varchar("applicant_phone", { length: 32 }).notNull(),
-    resume: text("resume"),
+    // Cloudinary public_id for the uploaded PDF resume.
+    resumeKey: text("resume_key"),
+    // Original upload filename, display-only. Null for resumes stored before
+    // this column existed — readers fall back to "<applicant> - Resume.pdf".
+    resumeFileName: varchar("resume_file_name", { length: 255 }),
     notes: text("notes"),
     status: stageEnum("status").notNull().default("applied"),
     source: sourceEnum("source").notNull().default("admin"),

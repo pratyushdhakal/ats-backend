@@ -20,12 +20,24 @@ const optionalTrimmedText = (max, label) => z
     .max(max, `${label} should be at most ${max} characters long`)
     .nullish()
     .transform((v) => v || null);
+// Display-only upload name. Keep only the final path component so a spoofed
+// "C:\\fakepath\\cv.pdf" can't leak a path into headers or the UI.
+const optionalFileName = z
+    .string()
+    .trim()
+    .max(255, "Resume file name should be at most 255 characters long")
+    .nullish()
+    .transform((v) => v?.split(/[\\/]/).pop()?.trim() || null);
 export const createApplicationSchema = z.object({
     jobId: z.uuid(),
     candidateId: z.uuid(),
     status: z.enum(APPLICATION_STATUSES).optional().default("applied"),
     notes: optionalTrimmedText(5000, "Notes"),
-    resume: optionalTrimmedText(2048, "Resume"),
+    // Cloudinary public_id returned by a signed direct upload. The route checks
+    // the `hireflow/<orgId>/resumes/` prefix before it reaches the service.
+    resumeKey: optionalTrimmedText(512, "Resume key"),
+    // Original upload filename, used for the download header and edit chip.
+    resumeFileName: optionalFileName,
 });
 // List filters (all optional, combinable): ?status=, ?jobId=, ?candidateId=.
 // ?confirmation= defaults to "confirmed" (the active pipeline). The UI's

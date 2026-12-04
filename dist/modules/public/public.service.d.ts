@@ -20,6 +20,7 @@ export type PublicJobRow = PublicJobPreview & {
     organizationId: string;
 };
 export declare function getPublicJobBySlug(slug: string): Promise<PublicJobRow | null>;
+export declare function getPublicApplyOrganizationId(slug: string): Promise<string | null>;
 export type PublicApplyResult = {
     outcome: "created";
     status: "confirmed" | "pending";
@@ -69,6 +70,8 @@ export type PublicApplyResult = {
     status: "declined";
     jobTitle: string;
     organizationName: string;
+} | {
+    outcome: "invalid_resume";
 };
 export declare function applyToPublicJob(slug: string, input: PublicApplyInput, sessionCookieToken?: string): Promise<PublicApplyResult | null>;
 export type ResendConfirmResult = {
@@ -154,8 +157,9 @@ export type ViewedApplication = {
     appliedAt: string;
     name: string;
     phone: string;
-    resume: string | null;
     notes: string | null;
+    hasResume: boolean;
+    resumeFileName: string | null;
     jobTitle: string;
     organizationName: string;
     jobPublicSlug: string | null;
@@ -191,13 +195,26 @@ export type GetOwnApplicationResult = {
     jobTitle: string;
 };
 export declare function getOwnApplication(sessionCookieToken: string, applicationId: string): Promise<GetOwnApplicationResult>;
+export type OwnApplicationResumeContext = {
+    state: "ok";
+    applicantName: string;
+    resumeKey: string | null;
+    resumeFileName: string | null;
+    organizationId: string;
+} | {
+    state: "session_invalid" | "forbidden" | "declined" | "expired";
+};
+export declare function getOwnApplicationResumeContext(sessionCookieToken: string, applicationId: string): Promise<OwnApplicationResumeContext>;
 export type UpdateOwnApplicationResult = {
     state: "ok";
     application: Omit<ViewedApplication, "jobTitle" | "organizationName" | "jobPublicSlug">;
+    replacedResumeKey?: string;
 } | {
     state: "session_invalid";
 } | {
     state: "forbidden";
+} | {
+    state: "invalid_resume";
 } | {
     state: "declined";
 } | {

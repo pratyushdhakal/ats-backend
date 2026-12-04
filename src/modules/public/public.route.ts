@@ -23,6 +23,8 @@ import {
   declineApplication,
   declineOwnApplication,
   getOwnApplication,
+  getOwnApplicationResumeContext,
+  getPublicApplyOrganizationId,
   getPublicApplyStatus,
   getPublicJobBySlug,
   discardUnclaimedConfirmToken,
@@ -31,6 +33,13 @@ import {
 } from "./public.service.js"
 import type { PublicApplyResult } from "./public.service.js"
 import { notifyPublicApplication, sendConfirmEmail } from "./public.notify.js"
+import { createUploadSignature } from "../upload/cloudinary.js"
+import {
+  assertUploadContentType,
+  assertUploadSize,
+  resumeUploadSignatureSchema,
+} from "../upload/upload.schema.js"
+import { streamResume } from "../application/resume-response.js"
 
 // Mounted at /api/public in app.ts (before the org routes, without any
 // requireAuth). The only identity on these endpoints is the submitted
@@ -43,6 +52,10 @@ import { notifyPublicApplication, sendConfirmEmail } from "./public.notify.js"
 //                                          limit's floor/cap holds it back)
 //                                        | 200 already_confirmed
 //                                        | 409 declined (or first-apply race)
+//                                        | 400 invalid resume reference
+//                                        | 404 unknown/closed
+//   POST /jobs/:slug/uploads/signature -> 201 signed resume upload params
+//                                        (job-scoped: apply needs no login)
 //                                        | 404 unknown/closed
 //   POST /jobs/:slug/apply/resend      -> 200 resent | 200 cooldown (the
 //                                          floor is running, retryAfterSeconds
@@ -67,6 +80,14 @@ import { notifyPublicApplication, sendConfirmEmail } from "./public.notify.js"
 //                                          (emailed view token -> session)
 //   GET  /applications/:applicationId  -> 200 | 401 session | 404 scope
 //   PATCH /applications/:applicationId -> 200 | 401 session | 404 scope
+//                                        | 400 invalid resume reference
+//   POST /applications/:applicationId/uploads/signature
+//                                        -> 201 signed resume upload params
+//                                        | 401 session | 404 scope
+//   GET  /applications/:applicationId/resume
+//                                        -> 200 PDF (inline or ?download=1)
+//                                        | 401 session | 404 scope/no resume
+//                                        | 409 declined | 410 expired
 //   POST /applications/:applicationId/confirm
 //                                        -> 200 | 401 session | 404 scope
 //                                          | 409 declined | 410 expired
@@ -145,6 +166,23 @@ function expiredApplicationBody(data: {
   }
 }
 
+// One gate for both candidate resume endpoints: the session must be live
+// and must own the application, and a cancelled/expired row stays frozen.
+function throwOwnApplicationAssetError(
+  state: "session_invalid" | "forbidden" | "declined" | "expired"
+): never {
+  if (state === "session_invalid") {
+    throw new HTTPException(401, { message: SESSION_REQUIRED_MESSAGE })
+  }
+  if (state === "forbidden") {
+    throw new HTTPException(404, { message: "Application not found" })
+  }
+  if (state === "declined") {
+    throw new HTTPException(409, { message: APPLICATION_DECLINED_MESSAGE })
+  }
+  throw new HTTPException(410, { message: APPLICATION_EXPIRED_MESSAGE })
+}
+
 export const publicRoute = new Hono()
   .get(
     "/jobs/:slug",
@@ -158,6 +196,34 @@ export const publicRoute = new Hono()
       // Strip the internal organizationId — the preview is world-visible.
       const { organizationId: _orgId, ...preview } = job
       return c.json(preview, 200)
+    }
+  )
+  .post(
+    "/jobs/:slug/uploads/signature",
+    sValidator("param", publicSlugParamSchema, validationHook),
+    sValidator("json", resumeUploadSignatureSchema, validationHook),
+    async (c) => {
+      const { slug } = c.req.valid("param")
+      const input = c.req.valid("json")
+      assertUploadSize(input.size)
+      assertUploadContentType("resume", input.contentType)
+
+      // Apply is open to anyone, so this signature is job-scoped (the
+      // org folder is the boundary). The write path re-checks the key
+      // against that folder.
+      const organizationId = await getPublicApplyOrganizationId(slug)
+      if (!organizationId) {
+        throw new HTTPException(404, { message: NOT_FOUND_MESSAGE })
+      }
+
+      return c.json(
+        await createUploadSignature(
+          organizationId,
+          "resume",
+          input.contentType
+        ),
+        201
+      )
     }
   )
   .post(
@@ -185,6 +251,9 @@ export const publicRoute = new Hono()
 
       if (!result) {
         throw new HTTPException(404, { message: NOT_FOUND_MESSAGE })
+      }
+      if (result.outcome === "invalid_resume") {
+        throw new HTTPException(400, { message: "Invalid resume reference" })
       }
 
       // After commit: best-effort email, never gates the response. The
@@ -744,6 +813,10 @@ export const publicRoute = new Hono()
       if (result.state === "forbidden") {
         throw new HTTPException(404, { message: "Application not found" })
       }
+      // The resume key points outside this application's org folder.
+      if (result.state === "invalid_resume") {
+        throw new HTTPException(400, { message: "Invalid resume reference" })
+      }
       // Cancelled via the emailed decline link: frozen row — no edits
       // from the leftover session.
       if (result.state === "declined") {
@@ -767,5 +840,69 @@ export const publicRoute = new Hono()
       }
 
       return c.json({ application: result.application }, 200)
+    }
+  )
+  .post(
+    "/applications/:applicationId/uploads/signature",
+    sValidator("param", applicationIdRouteParamSchema, validationHook),
+    sValidator("json", resumeUploadSignatureSchema, validationHook),
+    async (c) => {
+      const sessionCookie = getCookie(c, SESSION_COOKIE)
+      if (!sessionCookie) {
+        throw new HTTPException(401, { message: SESSION_REQUIRED_MESSAGE })
+      }
+
+      const input = c.req.valid("json")
+      assertUploadSize(input.size)
+      assertUploadContentType("resume", input.contentType)
+
+      const { applicationId } = c.req.valid("param")
+      const context = await getOwnApplicationResumeContext(
+        sessionCookie,
+        applicationId
+      )
+      if (context.state !== "ok") {
+        throwOwnApplicationAssetError(context.state)
+      }
+
+      // Session-scoped replacement: the folder comes from the application's
+      // own org, never from the client.
+      return c.json(
+        await createUploadSignature(
+          context.organizationId,
+          "resume",
+          input.contentType
+        ),
+        201
+      )
+    }
+  )
+  .get(
+    "/applications/:applicationId/resume",
+    sValidator("param", applicationIdRouteParamSchema, validationHook),
+    async (c) => {
+      const sessionCookie = getCookie(c, SESSION_COOKIE)
+      if (!sessionCookie) {
+        throw new HTTPException(401, { message: SESSION_REQUIRED_MESSAGE })
+      }
+
+      const { applicationId } = c.req.valid("param")
+      const context = await getOwnApplicationResumeContext(
+        sessionCookie,
+        applicationId
+      )
+      if (context.state !== "ok") {
+        throwOwnApplicationAssetError(context.state)
+      }
+      if (!context.resumeKey) {
+        throw new HTTPException(404, { message: "No resume on file" })
+      }
+
+      return streamResume({
+        applicantName: context.applicantName,
+        fileName: context.resumeFileName,
+        resumeKey: context.resumeKey,
+        download: c.req.query("download") === "1",
+      })
     }
   )

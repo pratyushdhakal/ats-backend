@@ -36,6 +36,56 @@ export declare const publicRoute: import("hono/hono-base").HonoBase<import("hono
         };
     };
 } & {
+    "/jobs/:slug/uploads/signature": {
+        $post: {
+            output: {
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
+            };
+            outputFormat: "json";
+            status: 400;
+            input: {
+                param: {
+                    slug: string;
+                };
+            } & {
+                json: {
+                    contentType: string;
+                    size: number;
+                };
+            };
+        } | {
+            output: {
+                cloudName: string;
+                apiKey: string;
+                timestamp: number;
+                signature: string;
+                publicId: string;
+                resourceType: "image" | "raw";
+                deliveryType: "authenticated" | "upload";
+                uploadUrl: string;
+                extension: string;
+            };
+            outputFormat: "json";
+            status: 201;
+            input: {
+                param: {
+                    slug: string;
+                };
+            } & {
+                json: {
+                    contentType: string;
+                    size: number;
+                };
+            };
+        };
+    };
+} & {
     "/jobs/:slug/apply": {
         $post: {
             output: {
@@ -58,8 +108,9 @@ export declare const publicRoute: import("hono/hono-base").HonoBase<import("hono
                     name: string;
                     email: string;
                     phone: string;
-                    resume?: string | null | undefined;
                     notes?: string | null | undefined;
+                    resumeKey?: string | null | undefined;
+                    resumeFileName?: string | null | undefined;
                 };
             };
         } | {
@@ -77,8 +128,9 @@ export declare const publicRoute: import("hono/hono-base").HonoBase<import("hono
                     name: string;
                     email: string;
                     phone: string;
-                    resume?: string | null | undefined;
                     notes?: string | null | undefined;
+                    resumeKey?: string | null | undefined;
+                    resumeFileName?: string | null | undefined;
                 };
             };
         } | {
@@ -106,8 +158,9 @@ export declare const publicRoute: import("hono/hono-base").HonoBase<import("hono
                     name: string;
                     email: string;
                     phone: string;
-                    resume?: string | null | undefined;
                     notes?: string | null | undefined;
+                    resumeKey?: string | null | undefined;
+                    resumeFileName?: string | null | undefined;
                 };
             };
         } | {
@@ -132,8 +185,9 @@ export declare const publicRoute: import("hono/hono-base").HonoBase<import("hono
                     name: string;
                     email: string;
                     phone: string;
-                    resume?: string | null | undefined;
                     notes?: string | null | undefined;
+                    resumeKey?: string | null | undefined;
+                    resumeFileName?: string | null | undefined;
                 };
             };
         } | {
@@ -156,8 +210,9 @@ export declare const publicRoute: import("hono/hono-base").HonoBase<import("hono
                     name: string;
                     email: string;
                     phone: string;
-                    resume?: string | null | undefined;
                     notes?: string | null | undefined;
+                    resumeKey?: string | null | undefined;
+                    resumeFileName?: string | null | undefined;
                 };
             };
         };
@@ -365,8 +420,9 @@ export declare const publicRoute: import("hono/hono-base").HonoBase<import("hono
                     appliedAt: string;
                     name: string;
                     phone: string;
-                    resume: string | null;
                     notes: string | null;
+                    hasResume: boolean;
+                    resumeFileName: string | null;
                     jobTitle: string;
                     organizationName: string;
                     jobPublicSlug: string | null;
@@ -571,8 +627,9 @@ export declare const publicRoute: import("hono/hono-base").HonoBase<import("hono
                     appliedAt: string;
                     name: string;
                     phone: string;
-                    resume: string | null;
                     notes: string | null;
+                    hasResume: boolean;
+                    resumeFileName: string | null;
                     jobTitle: string;
                     organizationName: string;
                     jobPublicSlug: string | null;
@@ -609,8 +666,9 @@ export declare const publicRoute: import("hono/hono-base").HonoBase<import("hono
                 json: {
                     name?: string | undefined;
                     phone?: string | undefined;
-                    resume?: string | null | undefined;
                     notes?: string | null | undefined;
+                    resumeKey?: string | null | undefined;
+                    resumeFileName?: string | null | undefined;
                 };
             };
         } | {
@@ -632,8 +690,9 @@ export declare const publicRoute: import("hono/hono-base").HonoBase<import("hono
                 json: {
                     name?: string | undefined;
                     phone?: string | undefined;
-                    resume?: string | null | undefined;
                     notes?: string | null | undefined;
+                    resumeKey?: string | null | undefined;
+                    resumeFileName?: string | null | undefined;
                 };
             };
         } | {
@@ -645,8 +704,9 @@ export declare const publicRoute: import("hono/hono-base").HonoBase<import("hono
                     appliedAt: string;
                     name: string;
                     phone: string;
-                    resume: string | null;
                     notes: string | null;
+                    hasResume: boolean;
+                    resumeFileName: string | null;
                 };
             };
             outputFormat: "json";
@@ -659,10 +719,91 @@ export declare const publicRoute: import("hono/hono-base").HonoBase<import("hono
                 json: {
                     name?: string | undefined;
                     phone?: string | undefined;
-                    resume?: string | null | undefined;
                     notes?: string | null | undefined;
+                    resumeKey?: string | null | undefined;
+                    resumeFileName?: string | null | undefined;
                 };
             };
         };
     };
-}, "/", "/applications/:applicationId">;
+} & {
+    "/applications/:applicationId/uploads/signature": {
+        $post: {
+            output: {
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
+            };
+            outputFormat: "json";
+            status: 400;
+            input: {
+                param: {
+                    applicationId: string;
+                };
+            } & {
+                json: {
+                    contentType: string;
+                    size: number;
+                };
+            };
+        } | {
+            output: {
+                cloudName: string;
+                apiKey: string;
+                timestamp: number;
+                signature: string;
+                publicId: string;
+                resourceType: "image" | "raw";
+                deliveryType: "authenticated" | "upload";
+                uploadUrl: string;
+                extension: string;
+            };
+            outputFormat: "json";
+            status: 201;
+            input: {
+                param: {
+                    applicationId: string;
+                };
+            } & {
+                json: {
+                    contentType: string;
+                    size: number;
+                };
+            };
+        };
+    };
+} & {
+    "/applications/:applicationId/resume": {
+        $get: {
+            output: {};
+            outputFormat: string;
+            status: import("hono/utils/http-status").StatusCode;
+            input: {
+                param: {
+                    applicationId: string;
+                };
+            };
+        } | {
+            output: {
+                message: string;
+                errors: {
+                    [x: string]: {
+                        message: string;
+                        type: string;
+                    };
+                };
+            };
+            outputFormat: "json";
+            status: 400;
+            input: {
+                param: {
+                    applicationId: string;
+                };
+            };
+        };
+    };
+}, "/", "/applications/:applicationId/resume">;

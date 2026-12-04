@@ -2,6 +2,7 @@ import { and, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "../../db/index.js";
 import { applicationTable, applicationTokenTable, candidateSessionTable, candidateTable, jobTable, organizationTable, } from "../../db/schema.js";
 import { generateToken, hashToken } from "../../lib/token.js";
+import { destroyAsset, isResumeKeyForOrganization, } from "../upload/cloudinary.js";
 // ---------------------------------------------------------------
 // Public apply flow — the no-login candidate journey.
 //
@@ -125,6 +126,18 @@ export async function getPublicJobBySlug(slug) {
         .limit(1);
     return job ?? null;
 }
+// Upload-signature scope for the public apply form. Anyone may apply to an
+// ACTIVE job, so this signature cannot be candidate-scoped — the job (and
+// therefore the org folder) is the only boundary available. The key is
+// re-checked against that folder when the application is written.
+export async function getPublicApplyOrganizationId(slug) {
+    const [job] = await db
+        .select({ organizationId: jobTable.organizationId })
+        .from(jobTable)
+        .where(activePublicJobFilter(slug))
+        .limit(1);
+    return job?.organizationId ?? null;
+}
 export async function applyToPublicJob(slug, input, sessionCookieToken) {
     return db.transaction(async (tx) => {
         const [job] = await tx
@@ -135,6 +148,12 @@ export async function applyToPublicJob(slug, input, sessionCookieToken) {
             .limit(1);
         if (!job)
             return null;
+        // Fresh uploads are signed for this job's org; anything else is another
+        // org's asset and must never be attached by guessing a public_id.
+        if (input.resumeKey &&
+            !isResumeKeyForOrganization(input.resumeKey, job.organizationId)) {
+            return { outcome: "invalid_resume" };
+        }
         // Identity: one row per (org, email). The stored unique is on the raw
         // email (case-sensitive), so SQL matches case-insensitively and new
         // rows are lowercased up front. No FOR UPDATE lock: the plain INSERT
@@ -207,8 +226,11 @@ export async function applyToPublicJob(slug, input, sessionCookieToken) {
                 // the candidate said, so it is what the application carries.
                 applicantEmail: input.email,
                 applicantPhone: input.phone,
-                resume: input.resume ?? null,
                 notes: input.notes ?? null,
+                resumeKey: input.resumeKey ?? null,
+                resumeFileName: input.resumeKey
+                    ? (input.resumeFileName ?? null)
+                    : null,
                 status: "applied",
                 source: "application",
                 confirmationStatus: status,
@@ -283,8 +305,9 @@ export async function applyToPublicJob(slug, input, sessionCookieToken) {
             id: applicationTable.id,
             applicantName: applicationTable.applicantName,
             applicantPhone: applicationTable.applicantPhone,
-            resume: applicationTable.resume,
             notes: applicationTable.notes,
+            resumeKey: applicationTable.resumeKey,
+            resumeFileName: applicationTable.resumeFileName,
             status: applicationTable.status,
             confirmationStatus: applicationTable.confirmationStatus,
         })
@@ -324,8 +347,14 @@ export async function applyToPublicJob(slug, input, sessionCookieToken) {
                         .set({
                         applicantName: input.name,
                         applicantPhone: input.phone,
-                        resume: input.resume ?? null,
                         notes: input.notes ?? null,
+                        // A resubmit that brings no file keeps the resume already on
+                        // the row — the form is blank on a repeat apply, and losing
+                        // the file to an omission would be silent data loss.
+                        resumeKey: input.resumeKey ?? pair.resumeKey,
+                        resumeFileName: input.resumeKey
+                            ? (input.resumeFileName ?? null)
+                            : pair.resumeFileName,
                         confirmationStatus: "confirmed",
                         confirmedAt: now,
                     })
@@ -349,8 +378,11 @@ export async function applyToPublicJob(slug, input, sessionCookieToken) {
                     .set({
                     applicantName: input.name,
                     applicantPhone: input.phone,
-                    resume: input.resume ?? null,
                     notes: input.notes ?? null,
+                    resumeKey: input.resumeKey ?? pair.resumeKey,
+                    resumeFileName: input.resumeKey
+                        ? (input.resumeFileName ?? null)
+                        : pair.resumeFileName,
                     confirmationStatus: "pending",
                     confirmedAt: null,
                 })
@@ -405,8 +437,14 @@ export async function applyToPublicJob(slug, input, sessionCookieToken) {
                         .set({
                         applicantName: input.name,
                         applicantPhone: input.phone,
-                        resume: input.resume ?? null,
                         notes: input.notes ?? null,
+                        // A resubmit that brings no file keeps the resume already on
+                        // the row — the form is blank on a repeat apply, and losing
+                        // the file to an omission would be silent data loss.
+                        resumeKey: input.resumeKey ?? pair.resumeKey,
+                        resumeFileName: input.resumeKey
+                            ? (input.resumeFileName ?? null)
+                            : pair.resumeFileName,
                         confirmationStatus: "confirmed",
                         confirmedAt: now,
                     })
@@ -430,8 +468,11 @@ export async function applyToPublicJob(slug, input, sessionCookieToken) {
                     .set({
                     applicantName: input.name,
                     applicantPhone: input.phone,
-                    resume: input.resume ?? null,
                     notes: input.notes ?? null,
+                    resumeKey: input.resumeKey ?? pair.resumeKey,
+                    resumeFileName: input.resumeKey
+                        ? (input.resumeFileName ?? null)
+                        : pair.resumeFileName,
                     confirmationStatus: "pending",
                     confirmedAt: null,
                 })
@@ -463,8 +504,14 @@ export async function applyToPublicJob(slug, input, sessionCookieToken) {
                         .set({
                         applicantName: input.name,
                         applicantPhone: input.phone,
-                        resume: input.resume ?? null,
                         notes: input.notes ?? null,
+                        // A resubmit that brings no file keeps the resume already on
+                        // the row — the form is blank on a repeat apply, and losing
+                        // the file to an omission would be silent data loss.
+                        resumeKey: input.resumeKey ?? pair.resumeKey,
+                        resumeFileName: input.resumeKey
+                            ? (input.resumeFileName ?? null)
+                            : pair.resumeFileName,
                         confirmationStatus: "confirmed",
                         confirmedAt: now,
                     })
@@ -482,10 +529,11 @@ export async function applyToPublicJob(slug, input, sessionCookieToken) {
                         canManage: true,
                     };
                 }
+                const resumeChanged = input.resumeKey !== null && input.resumeKey !== pair.resumeKey;
                 const snapshotChanged = input.name !== pair.applicantName ||
                     input.phone !== pair.applicantPhone ||
-                    (input.resume ?? null) !== pair.resume ||
-                    (input.notes ?? null) !== pair.notes;
+                    (input.notes ?? null) !== pair.notes ||
+                    resumeChanged;
                 if (snapshotChanged) {
                     // The pending row is THEIR draft — a resubmit that differs is
                     // an update, not a duplicate. Admin fields (stage/status) stay.
@@ -494,8 +542,11 @@ export async function applyToPublicJob(slug, input, sessionCookieToken) {
                         .set({
                         applicantName: input.name,
                         applicantPhone: input.phone,
-                        resume: input.resume ?? null,
                         notes: input.notes ?? null,
+                        ...(resumeChanged && {
+                            resumeKey: input.resumeKey,
+                            resumeFileName: input.resumeFileName ?? null,
+                        }),
                     })
                         .where(eq(applicationTable.id, pair.id));
                 }
@@ -973,8 +1024,9 @@ export async function getOwnApplication(sessionCookieToken, applicationId) {
         createdAt: applicationTable.createdAt,
         applicantName: applicationTable.applicantName,
         applicantPhone: applicationTable.applicantPhone,
-        resume: applicationTable.resume,
         notes: applicationTable.notes,
+        resumeKey: applicationTable.resumeKey,
+        resumeFileName: applicationTable.resumeFileName,
         jobTitle: jobTable.title,
         organizationName: organizationTable.name,
         jobPublicSlug: jobTable.publicSlug,
@@ -1013,16 +1065,53 @@ export async function getOwnApplication(sessionCookieToken, applicationId) {
             appliedAt: new Date(application.createdAt).toISOString(),
             name: application.applicantName,
             phone: application.applicantPhone,
-            resume: application.resume,
             notes: application.notes,
+            hasResume: Boolean(application.resumeKey),
+            resumeFileName: application.resumeFileName,
             jobTitle: application.jobTitle,
             organizationName: application.organizationName,
             jobPublicSlug: application.jobPublicSlug,
         },
     };
 }
+export async function getOwnApplicationResumeContext(sessionCookieToken, applicationId) {
+    const [session] = await db
+        .select({ candidateId: candidateSessionTable.candidateId })
+        .from(candidateSessionTable)
+        .where(and(eq(candidateSessionTable.tokenHash, hashToken(sessionCookieToken)), gt(candidateSessionTable.expiresAt, new Date().toISOString())))
+        .limit(1);
+    if (!session)
+        return { state: "session_invalid" };
+    const [application] = await db
+        .select({
+        applicantName: applicationTable.applicantName,
+        resumeKey: applicationTable.resumeKey,
+        resumeFileName: applicationTable.resumeFileName,
+        confirmationStatus: applicationTable.confirmationStatus,
+        organizationId: jobTable.organizationId,
+    })
+        .from(applicationTable)
+        .innerJoin(jobTable, eq(applicationTable.jobId, jobTable.id))
+        .where(and(eq(applicationTable.id, applicationId), eq(applicationTable.candidateId, session.candidateId)))
+        .limit(1);
+    if (!application)
+        return { state: "forbidden" };
+    if (application.confirmationStatus === "declined") {
+        return { state: "declined" };
+    }
+    if (application.confirmationStatus === "expired") {
+        return { state: "expired" };
+    }
+    return {
+        state: "ok",
+        applicantName: application.applicantName,
+        resumeKey: application.resumeKey,
+        resumeFileName: application.resumeFileName,
+        organizationId: application.organizationId,
+    };
+}
 export async function updateOwnApplication(sessionCookieToken, applicationId, input) {
-    return db.transaction(async (tx) => {
+    const result = await db.transaction(async (tx) => {
         const [session] = await tx
             .select({
             id: candidateSessionTable.id,
@@ -1052,13 +1141,33 @@ export async function updateOwnApplication(sessionCookieToken, applicationId, in
         if (application.confirmationStatus === "expired") {
             return { state: "expired", ...(await jobContextFor(tx, application.id)) };
         }
+        // The upload signature is minted for this application's org, but the
+        // PATCH body is client-controlled: reject a key from anywhere else
+        // before it can be attached.
+        if (input.resumeKey) {
+            const [job] = await tx
+                .select({ organizationId: jobTable.organizationId })
+                .from(jobTable)
+                .where(eq(jobTable.id, application.jobId))
+                .limit(1);
+            if (!job ||
+                !isResumeKeyForOrganization(input.resumeKey, job.organizationId)) {
+                return { state: "invalid_resume" };
+            }
+        }
+        const previousResumeKey = application.resumeKey;
         const [updated] = await tx
             .update(applicationTable)
             .set({
             ...(input.name !== undefined && { applicantName: input.name }),
             ...(input.phone !== undefined && { applicantPhone: input.phone }),
-            ...(input.resume !== undefined && { resume: input.resume }),
             ...(input.notes !== undefined && { notes: input.notes }),
+            ...(input.resumeKey !== undefined && {
+                resumeKey: input.resumeKey,
+                resumeFileName: input.resumeKey
+                    ? (input.resumeFileName ?? null)
+                    : null,
+            }),
         })
             .where(eq(applicationTable.id, applicationId))
             .returning();
@@ -1088,11 +1197,21 @@ export async function updateOwnApplication(sessionCookieToken, applicationId, in
                 appliedAt: new Date(updated.createdAt).toISOString(),
                 name: updated.applicantName,
                 phone: updated.applicantPhone,
-                resume: updated.resume,
                 notes: updated.notes,
+                hasResume: Boolean(updated.resumeKey),
+                resumeFileName: updated.resumeFileName,
             },
+            ...(previousResumeKey && previousResumeKey !== updated.resumeKey
+                ? { replacedResumeKey: previousResumeKey }
+                : {}),
         };
     });
+    // The row is committed; the replaced asset is now unreachable. Best-effort:
+    // a Cloudinary hiccup must not turn a saved edit into an error.
+    if (result.state === "ok" && result.replacedResumeKey) {
+        await destroyAsset(result.replacedResumeKey, "raw", "authenticated").catch((err) => console.error("[resume] Cloudinary destroy failed", err));
+    }
+    return result;
 }
 export async function confirmOwnApplication(sessionCookieToken, applicationId) {
     return db.transaction(async (tx) => {
@@ -1158,8 +1277,9 @@ export async function confirmOwnApplication(sessionCookieToken, applicationId) {
             createdAt: applicationTable.createdAt,
             applicantName: applicationTable.applicantName,
             applicantPhone: applicationTable.applicantPhone,
-            resume: applicationTable.resume,
             notes: applicationTable.notes,
+            resumeKey: applicationTable.resumeKey,
+            resumeFileName: applicationTable.resumeFileName,
             jobTitle: jobTable.title,
             organizationName: organizationTable.name,
             jobPublicSlug: jobTable.publicSlug,
@@ -1180,8 +1300,9 @@ export async function confirmOwnApplication(sessionCookieToken, applicationId) {
                 appliedAt: new Date(row.createdAt).toISOString(),
                 name: row.applicantName,
                 phone: row.applicantPhone,
-                resume: row.resume,
                 notes: row.notes,
+                hasResume: Boolean(row.resumeKey),
+                resumeFileName: row.resumeFileName,
                 jobTitle: row.jobTitle,
                 organizationName: row.organizationName,
                 jobPublicSlug: row.jobPublicSlug,

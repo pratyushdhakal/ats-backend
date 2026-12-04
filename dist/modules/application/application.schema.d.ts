@@ -12,7 +12,8 @@ export declare const createApplicationSchema: z.ZodObject<{
         screening: "screening";
     }>>>;
     notes: z.ZodPipe<z.ZodOptional<z.ZodNullable<z.ZodString>>, z.ZodTransform<string | null, string | null | undefined>>;
-    resume: z.ZodPipe<z.ZodOptional<z.ZodNullable<z.ZodString>>, z.ZodTransform<string | null, string | null | undefined>>;
+    resumeKey: z.ZodPipe<z.ZodOptional<z.ZodNullable<z.ZodString>>, z.ZodTransform<string | null, string | null | undefined>>;
+    resumeFileName: z.ZodPipe<z.ZodOptional<z.ZodNullable<z.ZodString>>, z.ZodTransform<string | null, string | null | undefined>>;
 }, z.core.$strip>;
 export type CreateApplicationInput = z.infer<typeof createApplicationSchema>;
 export declare const getApplicationsQuerySchema: z.ZodObject<{

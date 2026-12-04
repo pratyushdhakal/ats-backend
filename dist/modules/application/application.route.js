@@ -5,8 +5,10 @@ import { validationHook } from "../../lib/validation-error.js";
 import { isForeignKeyViolation, isUniqueViolation, } from "../../lib/pg-error.js";
 import { orgAdmin, orgUser, } from "../organization/organization.middleware.js";
 import { applicationIdRouteParamSchema, createApplicationSchema, getApplicationsQuerySchema, } from "./application.schema.js";
-import { createApplication, deleteApplication, getApplications, } from "./application.service.js";
+import { createApplication, deleteApplication, getApplicationResume, getApplications, } from "./application.service.js";
 import { notifyCandidateApplicationCreated } from "./application.notify.js";
+import { destroyAsset, isResumeKeyForOrganization, } from "../upload/cloudinary.js";
+import { streamResume } from "./resume-response.js";
 // Mounted at /api/organizations/:organizationId/applications in app.ts.
 //   getApplications    (orgUser)  -> GET    /
 //                                  (?status=, ?jobId=, ?candidateId=,
@@ -31,6 +33,12 @@ export const applicationRoute = new Hono()
     .post("/", ...orgAdmin, sValidator("json", createApplicationSchema, validationHook), async (c) => {
     const membership = c.get("membership");
     const input = c.req.valid("json");
+    // A resumeKey must point inside this org's own folder — otherwise an
+    // admin could attach another org's asset by guessing a public_id.
+    if (input.resumeKey &&
+        !isResumeKeyForOrganization(input.resumeKey, membership.organization.id)) {
+        throw new HTTPException(400, { message: "Invalid resume reference" });
+    }
     try {
         const application = await createApplication(membership.organization.id, input);
         if (!application) {
@@ -67,5 +75,28 @@ export const applicationRoute = new Hono()
     if (!deleted) {
         throw new HTTPException(404, { message: "Application not found" });
     }
+    // Best-effort cleanup: the row is already gone, so a Cloudinary hiccup
+    // must not turn a successful delete into a 500. Leftovers are still
+    // purgeable from the Media Library.
+    if (deleted.resumeKey) {
+        await destroyAsset(deleted.resumeKey, "raw", "authenticated").catch((err) => console.error("[resume] Cloudinary destroy failed", err));
+    }
     return c.json(deleted, 200);
+})
+    .get("/:applicationId/resume", ...orgUser, sValidator("param", applicationIdRouteParamSchema, validationHook), async (c) => {
+    const membership = c.get("membership");
+    const { applicationId } = c.req.valid("param");
+    const application = await getApplicationResume(membership.organization.id, applicationId);
+    if (!application) {
+        throw new HTTPException(404, { message: "Application not found" });
+    }
+    if (!application.resumeKey) {
+        throw new HTTPException(404, { message: "No resume on file" });
+    }
+    return streamResume({
+        applicantName: application.applicantName,
+        fileName: application.resumeFileName,
+        resumeKey: application.resumeKey,
+        download: c.req.query("download") === "1",
+    });
 });

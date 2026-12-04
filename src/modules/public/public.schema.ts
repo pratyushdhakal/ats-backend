@@ -22,6 +22,21 @@ const optionalTrimmedText = (max: number, label: string) =>
     .nullish()
     .transform((v) => v || null)
 
+// Uploaded file names are display-only, but the client controls them: keep
+// only the final path component so a spoofed "C:\\fakepath\\cv.pdf" can't leak
+// a path into headers or the UI. undefined stays undefined so a create payload
+// can fall back to null and a partial edit can keep the existing name.
+const optionalResumeFileName = z
+  .string()
+  .trim()
+  .max(255, "Resume file name should be at most 255 characters long")
+  .nullish()
+  .transform((v) => {
+    if (v === undefined) return undefined
+    if (v === null) return null
+    return v.split(/[\\/]/).pop()?.trim() || null
+  })
+
 export const publicApplySchema = z.object({
   name: z
     .string()
@@ -35,12 +50,14 @@ export const publicApplySchema = z.object({
     .min(3, "Please enter a valid phone number")
     .max(20, "Phone should be at most 20 characters long")
     .regex(/^[+0-9()\-\s]+$/, "Please enter a valid phone number"),
-  // https:// only, checked at write time — the application stores a URL.
-  resume: optionalTrimmedText(2048, "Resume").refine(
-    (v) => v === null || v.startsWith("https://"),
-    "Resume link must start with https://"
-  ),
   notes: optionalTrimmedText(5000, "Notes"),
+  // Cloudinary public_id returned by the signed direct upload. The route
+  // checks the `hireflow/<orgId>/resumes/` prefix before it reaches the
+  // service.
+  resumeKey: optionalTrimmedText(512, "Resume key"),
+  // The name the candidate's file had on disk; shown on the edit page and
+  // used as the download filename. Only meaningful with a resumeKey.
+  resumeFileName: optionalResumeFileName,
 })
 
 export type PublicApplyInput = z.infer<typeof publicApplySchema>
@@ -112,15 +129,16 @@ export const candidateApplicationUpdateSchema = z
       .max(20, "Phone should be at most 20 characters long")
       .regex(/^[+0-9()\-\s]+$/, "Please enter a valid phone number")
       .optional(),
-    resume: optionalEditedText(2048, "Resume"),
     notes: optionalEditedText(5000, "Notes"),
+    resumeKey: optionalEditedText(512, "Resume key"),
+    resumeFileName: optionalResumeFileName,
   })
   .refine(
     (v) =>
       v.name !== undefined ||
       v.phone !== undefined ||
-      v.resume !== undefined ||
-      v.notes !== undefined,
+      v.notes !== undefined ||
+      v.resumeKey !== undefined,
     "Nothing to update"
   )
 
