@@ -52,6 +52,20 @@ Build & Deploy → connect the GitHub repo, and set the build command to
 `npm run drizzle:migrate && npm run build` (with `DATABASE_URL` as a build
 secret). Every push then migrates first and deploys second.
 
+### One-command deploy
+
+```sh
+cp .env.live.example .env.live   # once: paste the Worker's DATABASE_URL
+npm run deploy:live              # migrate live -> typecheck -> deploy -> /health
+```
+
+`deploy:live` (scripts/deploy-live.mjs) is the only path that applies
+migrations to the live database; plain `npm run deploy` runs `tsc --noEmit`
+first (via `predeploy`) but never touches the schema. The script refuses to run
+if `LIVE_DATABASE_URL` is missing, points at localhost, or matches the staging
+host in `.env` / `.dev.vars`. Use `-- --dry-run` to see the plan and
+`-- --yes` for CI.
+
 ### Local Workers dev
 
 ```sh
