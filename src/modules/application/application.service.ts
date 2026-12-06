@@ -2,6 +2,7 @@ import { and, desc, eq, inArray } from "drizzle-orm"
 import { db } from "../../db/index.js"
 import {
   applicationTable,
+  assetTable,
   candidateTable,
   jobTable,
 } from "../../db/schema.js"
@@ -96,6 +97,22 @@ export async function createApplication(
       .for("update")
 
     if (existing && existing.confirmationStatus !== "confirmed") {
+      // A new resume upload creates an asset row and links it; otherwise the
+      // existing link (if any) is kept.
+      const newAssetId = input.resumeKey
+        ? (
+            await tx
+              .insert(assetTable)
+              .values({
+                assetKey: input.resumeKey,
+                assetFilename: input.resumeFileName ?? null,
+                resourceType: "raw",
+                deliveryType: "authenticated",
+              })
+              .returning()
+          )[0]?.id ?? existing.assetId
+        : existing.assetId
+
       const [promoted] = await tx
         .update(applicationTable)
         .set({
@@ -107,6 +124,7 @@ export async function createApplication(
           resumeFileName: input.resumeKey
             ? (input.resumeFileName ?? null)
             : existing.resumeFileName,
+          assetId: newAssetId,
           confirmationStatus: "confirmed",
           confirmedAt: new Date().toISOString(),
         })
@@ -150,6 +168,20 @@ export async function createApplication(
       }
     }
 
+    const newAssetId = input.resumeKey
+      ? (
+          await tx
+            .insert(assetTable)
+            .values({
+              assetKey: input.resumeKey,
+              assetFilename: input.resumeFileName ?? null,
+              resourceType: "raw",
+              deliveryType: "authenticated",
+            })
+            .returning()
+        )[0]?.id ?? null
+      : null
+
     const [application] = await tx
       .insert(applicationTable)
       .values({
@@ -162,6 +194,7 @@ export async function createApplication(
         notes: input.notes ?? null,
         resumeKey: input.resumeKey ?? null,
         resumeFileName: input.resumeKey ? (input.resumeFileName ?? null) : null,
+        assetId: newAssetId,
         source: "admin",
         confirmationStatus: "confirmed",
         confirmedAt: new Date().toISOString(),
@@ -250,9 +283,13 @@ export async function getApplicationResume(
       applicantName: applicationTable.applicantName,
       resumeKey: applicationTable.resumeKey,
       resumeFileName: applicationTable.resumeFileName,
+      assetBytes: assetTable.assetBytes,
+      resourceType: assetTable.resourceType,
+      deliveryType: assetTable.deliveryType,
     })
     .from(applicationTable)
     .innerJoin(jobTable, eq(applicationTable.jobId, jobTable.id))
+    .leftJoin(assetTable, eq(applicationTable.assetId, assetTable.id))
     .where(
       and(
         eq(applicationTable.id, applicationId),

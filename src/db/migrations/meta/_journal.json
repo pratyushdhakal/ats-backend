@@ -141,6 +141,13 @@
       "when": 1796295069126,
       "tag": "0019_past_centennial",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796400000000,
+      "tag": "0020_add_asset_table",
+      "breakpoints": true
     }
   ]
 }

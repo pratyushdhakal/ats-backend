@@ -138,6 +138,29 @@ export const candidateTable = pgTable(
   (table) => [unique().on(table.email, table.organizationId)]
 )
 
+// ---------------------------------------------------------------
+// ASSET — one uploaded file (Cloudinary), referenced by any owner
+// (application resume, user avatar, org logo). The messy storage +
+// streaming details live in one place; owners hold an `asset_id`.
+// The DB stores the public_id, never a signed URL.
+// ---------------------------------------------------------------
+export const assetTable = pgTable("asset", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  // Cloudinary public_id — the source of truth.
+  assetKey: text("asset_key").notNull(),
+  // Size in bytes; feeds the ETag and the download header.
+  assetBytes: integer("asset_bytes"),
+  // Original upload name, display/download only.
+  assetFilename: varchar("asset_filename", { length: 255 }),
+  // "raw" (pdf/doc) or "image".
+  resourceType: text("resource_type").notNull().default("raw"),
+  // "authenticated" (private) or "upload" (public).
+  deliveryType: text("delivery_type").notNull().default("authenticated"),
+  createdAt: timestamp("created_at", { mode: "string", withTimezone: true })
+    .notNull()
+    .defaultNow(),
+})
+
 export const applicationTable = pgTable(
   "application",
   {
@@ -156,6 +179,12 @@ export const applicationTable = pgTable(
     // Original upload filename, display-only. Null for resumes stored before
     // this column existed — readers fall back to "<applicant> - Resume.pdf".
     resumeFileName: varchar("resume_file_name", { length: 255 }),
+    // Reference to the uploaded resume asset. The resume is streamed through
+    // the shared asset helper; `resume_key` above stays as a synced mirror for
+    // the public flow and older readers.
+    assetId: uuid("asset_id").references(() => assetTable.id, {
+      onDelete: "set null",
+    }),
     notes: text("notes"),
     status: stageEnum("status").notNull().default("applied"),
     source: sourceEnum("source").notNull().default("admin"),

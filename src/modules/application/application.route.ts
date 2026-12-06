@@ -165,6 +165,10 @@ export const applicationRoute = new Hono<OrgEnv>()
         fileName: application.resumeFileName,
         resumeKey: application.resumeKey,
         download: c.req.query("download") === "1",
+        ifNoneMatch: c.req.header("if-none-match") ?? null,
+        assetBytes: application.assetBytes,
+        resourceType: application.resourceType,
+        deliveryType: application.deliveryType,
       })
     }
   )

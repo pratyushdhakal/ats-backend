@@ -3,6 +3,7 @@ import { db } from "../../db/index.js"
 import {
   applicationTable,
   applicationTokenTable,
+  assetTable,
   candidateSessionTable,
   candidateTable,
   jobTable,
@@ -1746,6 +1747,9 @@ export type OwnApplicationResumeContext =
       resumeKey: string | null
       resumeFileName: string | null
       organizationId: string
+      assetBytes: number | null
+      resourceType: string | null
+      deliveryType: string | null
     }
   | { state: "session_invalid" | "forbidden" | "declined" | "expired" }
 
@@ -1772,9 +1776,13 @@ export async function getOwnApplicationResumeContext(
       resumeFileName: applicationTable.resumeFileName,
       confirmationStatus: applicationTable.confirmationStatus,
       organizationId: jobTable.organizationId,
+      assetBytes: assetTable.assetBytes,
+      resourceType: assetTable.resourceType,
+      deliveryType: assetTable.deliveryType,
     })
     .from(applicationTable)
     .innerJoin(jobTable, eq(applicationTable.jobId, jobTable.id))
+    .leftJoin(assetTable, eq(applicationTable.assetId, assetTable.id))
     .where(
       and(
         eq(applicationTable.id, applicationId),
@@ -1796,6 +1804,9 @@ export async function getOwnApplicationResumeContext(
     resumeKey: application.resumeKey,
     resumeFileName: application.resumeFileName,
     organizationId: application.organizationId,
+    assetBytes: application.assetBytes,
+    resourceType: application.resourceType,
+    deliveryType: application.deliveryType,
   }
 }
 

@@ -903,6 +903,10 @@ export const publicRoute = new Hono()
         fileName: context.resumeFileName,
         resumeKey: context.resumeKey,
         download: c.req.query("download") === "1",
+        ifNoneMatch: c.req.header("if-none-match") ?? null,
+        assetBytes: context.assetBytes,
+        resourceType: context.resourceType,
+        deliveryType: context.deliveryType,
       })
     }
   )
