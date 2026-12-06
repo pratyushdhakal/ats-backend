@@ -174,14 +174,14 @@ export const applicationTable = pgTable(
     applicantName: varchar("applicant_name", { length: 255 }).notNull(),
     applicantEmail: varchar("applicant_email", { length: 255 }).notNull(),
     applicantPhone: varchar("applicant_phone", { length: 32 }).notNull(),
-    // Cloudinary public_id for the uploaded PDF resume.
+    // Cloudinary public_id for the uploaded PDF resume. Kept as a synced
+    // mirror of the asset row (asset_id) so the public flow and older readers
+    // keep working; the asset row is the source of truth for streaming.
     resumeKey: text("resume_key"),
-    // Original upload filename, display-only. Null for resumes stored before
-    // this column existed — readers fall back to "<applicant> - Resume.pdf".
+    // Original upload filename, display-only.
     resumeFileName: varchar("resume_file_name", { length: 255 }),
-    // Reference to the uploaded resume asset. The resume is streamed through
-    // the shared asset helper; `resume_key` above stays as a synced mirror for
-    // the public flow and older readers.
+    // Reference to the uploaded resume asset (Cloudinary public_id + display
+    // name live in the asset row). Streamed through the shared asset helper.
     assetId: uuid("asset_id").references(() => assetTable.id, {
       onDelete: "set null",
     }),

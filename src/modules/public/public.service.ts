@@ -466,6 +466,21 @@ export async function applyToPublicJob(
       const trusted = await isTrustedBrowser(sessionCookieToken, candidate.id)
       const status = trusted ? "confirmed" : "pending"
 
+      // A submitted resume creates an asset row; the application references it.
+      const newAssetId = input.resumeKey
+        ? (
+            await tx
+              .insert(assetTable)
+              .values({
+                assetKey: input.resumeKey,
+                assetFilename: input.resumeFileName ?? null,
+                resourceType: "raw",
+                deliveryType: "authenticated",
+              })
+              .returning()
+          )[0]?.id ?? null
+        : null
+
       const [application] = await tx
         .insert(applicationTable)
         .values({
@@ -486,6 +501,7 @@ export async function applyToPublicJob(
           resumeFileName: input.resumeKey
             ? (input.resumeFileName ?? null)
             : null,
+          assetId: newAssetId,
           status: "applied",
           source: "application",
           confirmationStatus: status,
@@ -574,6 +590,7 @@ export async function applyToPublicJob(
         notes: applicationTable.notes,
         resumeKey: applicationTable.resumeKey,
         resumeFileName: applicationTable.resumeFileName,
+        assetId: applicationTable.assetId,
         status: applicationTable.status,
         confirmationStatus: applicationTable.confirmationStatus,
       })
@@ -631,6 +648,17 @@ export async function applyToPublicJob(
               resumeFileName: input.resumeKey
                 ? (input.resumeFileName ?? null)
                 : pair.resumeFileName,
+              assetId: input.resumeKey
+                ? (await tx
+                    .insert(assetTable)
+                    .values({
+                      assetKey: input.resumeKey,
+                      assetFilename: input.resumeFileName ?? null,
+                      resourceType: "raw",
+                      deliveryType: "authenticated",
+                    })
+                    .returning())[0]?.id ?? pair.assetId
+                : pair.assetId,
               confirmationStatus: "confirmed",
               confirmedAt: now,
             })
@@ -660,6 +688,17 @@ export async function applyToPublicJob(
             resumeFileName: input.resumeKey
               ? (input.resumeFileName ?? null)
               : pair.resumeFileName,
+            assetId: input.resumeKey
+              ? (await tx
+                  .insert(assetTable)
+                  .values({
+                    assetKey: input.resumeKey,
+                    assetFilename: input.resumeFileName ?? null,
+                    resourceType: "raw",
+                    deliveryType: "authenticated",
+                  })
+                  .returning())[0]?.id ?? pair.assetId
+              : pair.assetId,
             confirmationStatus: "pending",
             confirmedAt: null,
           })
@@ -728,6 +767,17 @@ export async function applyToPublicJob(
               resumeFileName: input.resumeKey
                 ? (input.resumeFileName ?? null)
                 : pair.resumeFileName,
+              assetId: input.resumeKey
+                ? (await tx
+                    .insert(assetTable)
+                    .values({
+                      assetKey: input.resumeKey,
+                      assetFilename: input.resumeFileName ?? null,
+                      resourceType: "raw",
+                      deliveryType: "authenticated",
+                    })
+                    .returning())[0]?.id ?? pair.assetId
+                : pair.assetId,
               confirmationStatus: "confirmed",
               confirmedAt: now,
             })
@@ -757,6 +807,17 @@ export async function applyToPublicJob(
             resumeFileName: input.resumeKey
               ? (input.resumeFileName ?? null)
               : pair.resumeFileName,
+            assetId: input.resumeKey
+              ? (await tx
+                  .insert(assetTable)
+                  .values({
+                    assetKey: input.resumeKey,
+                    assetFilename: input.resumeFileName ?? null,
+                    resourceType: "raw",
+                    deliveryType: "authenticated",
+                  })
+                  .returning())[0]?.id ?? pair.assetId
+              : pair.assetId,
             confirmationStatus: "pending",
             confirmedAt: null,
           })
@@ -799,6 +860,17 @@ export async function applyToPublicJob(
               resumeFileName: input.resumeKey
                 ? (input.resumeFileName ?? null)
                 : pair.resumeFileName,
+              assetId: input.resumeKey
+                ? (await tx
+                    .insert(assetTable)
+                    .values({
+                      assetKey: input.resumeKey,
+                      assetFilename: input.resumeFileName ?? null,
+                      resourceType: "raw",
+                      deliveryType: "authenticated",
+                    })
+                    .returning())[0]?.id ?? pair.assetId
+                : pair.assetId,
               confirmationStatus: "confirmed",
               confirmedAt: now,
             })
@@ -1419,6 +1491,9 @@ export type ViewedApplication = {
   // Original upload filename (display-only). Null for resumes stored before
   // it was recorded; the edit form falls back to "<name> - Resume.pdf".
   resumeFileName: string | null
+  // Non-sensitive cache-bust token (asset id): changes when a new resume is
+  // attached, so the view page can bust the browser cache after an edit.
+  resumeVersion: string | null
   jobTitle: string
   organizationName: string
   // The job's public slug — the `/jobs/:slug` address of the posting.
@@ -1677,6 +1752,7 @@ export async function getOwnApplication(
       notes: applicationTable.notes,
       resumeKey: applicationTable.resumeKey,
       resumeFileName: applicationTable.resumeFileName,
+      assetId: applicationTable.assetId,
       jobTitle: jobTable.title,
       organizationName: organizationTable.name,
       jobPublicSlug: jobTable.publicSlug,
@@ -1727,6 +1803,7 @@ export async function getOwnApplication(
       notes: application.notes,
       hasResume: Boolean(application.resumeKey),
       resumeFileName: application.resumeFileName,
+      resumeVersion: application.assetId,
       jobTitle: application.jobTitle,
       organizationName: application.organizationName,
       jobPublicSlug: application.jobPublicSlug,
@@ -1747,6 +1824,7 @@ export type OwnApplicationResumeContext =
       resumeKey: string | null
       resumeFileName: string | null
       organizationId: string
+      assetId: string | null
       assetBytes: number | null
       resourceType: string | null
       deliveryType: string | null
@@ -1776,6 +1854,7 @@ export async function getOwnApplicationResumeContext(
       resumeFileName: applicationTable.resumeFileName,
       confirmationStatus: applicationTable.confirmationStatus,
       organizationId: jobTable.organizationId,
+      assetId: applicationTable.assetId,
       assetBytes: assetTable.assetBytes,
       resourceType: assetTable.resourceType,
       deliveryType: assetTable.deliveryType,
@@ -1804,6 +1883,7 @@ export async function getOwnApplicationResumeContext(
     resumeKey: application.resumeKey,
     resumeFileName: application.resumeFileName,
     organizationId: application.organizationId,
+    assetId: application.assetId,
     assetBytes: application.assetBytes,
     resourceType: application.resourceType,
     deliveryType: application.deliveryType,
@@ -1920,6 +2000,17 @@ export async function updateOwnApplication(
           resumeFileName: input.resumeKey
             ? (input.resumeFileName ?? null)
             : null,
+          assetId: input.resumeKey
+            ? (await tx
+                .insert(assetTable)
+                .values({
+                  assetKey: input.resumeKey,
+                  assetFilename: input.resumeFileName ?? null,
+                  resourceType: "raw",
+                  deliveryType: "authenticated",
+                })
+                .returning())[0]?.id ?? application.assetId
+            : null,
         }),
       })
       .where(eq(applicationTable.id, applicationId))
@@ -1956,6 +2047,7 @@ export async function updateOwnApplication(
         notes: updated.notes,
         hasResume: Boolean(updated.resumeKey),
         resumeFileName: updated.resumeFileName,
+        resumeVersion: updated.assetId,
       },
       ...(previousResumeKey && previousResumeKey !== updated.resumeKey
         ? { replacedResumeKey: previousResumeKey }
@@ -2085,6 +2177,7 @@ export async function confirmOwnApplication(
         notes: applicationTable.notes,
         resumeKey: applicationTable.resumeKey,
         resumeFileName: applicationTable.resumeFileName,
+        assetId: applicationTable.assetId,
         jobTitle: jobTable.title,
         organizationName: organizationTable.name,
         jobPublicSlug: jobTable.publicSlug,
@@ -2112,6 +2205,7 @@ export async function confirmOwnApplication(
         notes: row.notes,
         hasResume: Boolean(row.resumeKey),
         resumeFileName: row.resumeFileName,
+        resumeVersion: row.assetId,
         jobTitle: row.jobTitle,
         organizationName: row.organizationName,
         jobPublicSlug: row.jobPublicSlug,

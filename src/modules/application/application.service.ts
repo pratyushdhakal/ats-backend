@@ -30,6 +30,9 @@ export function toApplicationSummary(
     status: application.status,
     source: application.source,
     resumeKey: application.resumeKey,
+    // Non-sensitive cache-bust token: changes whenever a new resume asset is
+    // attached, so the browser fetches fresh bytes instead of a stale cache.
+    resumeVersion: application.assetId,
     createdAt: application.createdAt,
     job: { id: job.id, title: job.title },
     candidate: {
