@@ -909,6 +909,21 @@ export async function applyToPublicJob(
               ...(resumeChanged && {
                 resumeKey: input.resumeKey,
                 resumeFileName: input.resumeFileName ?? null,
+                // Same rule as every other write path: a new upload becomes a
+                // new asset row. Without this, assetId kept pointing at the
+                // previous file, so `resumeVersion` never changed and the
+                // browser kept serving the old PDF from its 10-minute cache.
+                assetId: input.resumeKey
+                  ? (await tx
+                      .insert(assetTable)
+                      .values({
+                        assetKey: input.resumeKey,
+                        assetFilename: input.resumeFileName ?? null,
+                        resourceType: "raw",
+                        deliveryType: "authenticated",
+                      })
+                      .returning())[0]?.id ?? pair.assetId
+                  : pair.assetId,
               }),
             })
             .where(eq(applicationTable.id, pair.id))
