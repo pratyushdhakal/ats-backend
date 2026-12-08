@@ -66,7 +66,14 @@ export const userTable = pgTable("user", {
   name: varchar("name", { length: 150 }).notNull(),
   email: text("email").notNull().unique(),
   emailVerified: boolean("email_verified").default(false).notNull(),
+  // Better Auth's built-in field; kept for OAuth-style images. Our avatar
+  // flow uses `avatarAssetId` below, so this is not the source of truth.
   image: text("image"),
+  // The current avatar (Cloudinary public_id + delivery metadata live in
+  // `asset`). Null when the user has not uploaded a photo.
+  avatarAssetId: uuid("avatar_asset_id").references(() => assetTable.id, {
+    onDelete: "set null",
+  }),
   createdAt: timestamp("created_at", { mode: "string", withTimezone: true })
     .notNull()
     .defaultNow(),

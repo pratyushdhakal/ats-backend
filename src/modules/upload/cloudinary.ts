@@ -87,6 +87,23 @@ export function isResumeKeyForOrganization(
   return publicId.startsWith(`hireflow/${organizationId}/resumes/`)
 }
 
+// A user avatar key must point inside that user's own folder — otherwise a
+// caller could attach another user's upload by guessing a public_id. `..` is
+// rejected too: Cloudinary treats it literally, but URL normalizers may not.
+export function isAvatarKeyForUser(publicId: string, userId: string) {
+  return (
+    publicId.startsWith(`hireflow/users/${userId}/avatars/`) &&
+    !publicId.includes("..")
+  )
+}
+
+// The DB stores the public_id; this is the only place that knows the delivery
+// transform. 256px covers the largest avatar in the app on a 2x display.
+export function publicAvatarUrl(publicId: string, size = 256) {
+  const { cloudName } = config()
+  return `https://res.cloudinary.com/${cloudName}/image/upload/w_${size},h_${size},c_fill,g_face,f_auto,q_auto/${publicId}`
+}
+
 // Shared signer. `scopePath` is the folder segment between `hireflow/` and
 // the target folder: an org id for org uploads, `users/<userId>` for avatars.
 async function signUpload(
