@@ -87,8 +87,10 @@ export function isResumeKeyForOrganization(
   return publicId.startsWith(`hireflow/${organizationId}/resumes/`)
 }
 
-export async function createUploadSignature(
-  organizationId: string,
+// Shared signer. `scopePath` is the folder segment between `hireflow/` and
+// the target folder: an org id for org uploads, `users/<userId>` for avatars.
+async function signUpload(
+  scopePath: string,
   target: UploadTarget,
   contentType: string
 ) {
@@ -100,7 +102,7 @@ export async function createUploadSignature(
   // Raw public_ids must carry the extension; image ones must not (format is
   // tracked separately, and a dotted public_id would be part of the ID).
   const suffix = resourceType === "raw" ? `.${extension}` : ""
-  const publicId = `hireflow/${organizationId}/${folder}/${crypto.randomUUID()}${suffix}`
+  const publicId = `hireflow/${scopePath}/${folder}/${crypto.randomUUID()}${suffix}`
   const timestamp = Math.floor(Date.now() / 1000)
   const params = { public_id: publicId, timestamp, type: deliveryType }
 
@@ -116,6 +118,24 @@ export async function createUploadSignature(
     uploadUrl: `https://api.cloudinary.com/v1_1/${cloudName}/${resourceType}/upload`,
     extension,
   }
+}
+
+export async function createUploadSignature(
+  organizationId: string,
+  target: UploadTarget,
+  contentType: string
+) {
+  return signUpload(organizationId, target, contentType)
+}
+
+// User avatars are personal, not org-owned: the profile menu also renders
+// outside an organization (public navbar, /home), so they live under
+// `hireflow/users/<userId>/avatars/` instead of an org folder.
+export async function createUserAvatarSignature(
+  userId: string,
+  contentType: string
+) {
+  return signUpload(`users/${userId}`, "avatar", contentType)
 }
 
 // Authenticated assets need the path signed. This signature never expires,

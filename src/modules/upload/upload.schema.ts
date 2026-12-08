@@ -28,6 +28,13 @@ export const resumeUploadSignatureSchema = z.object({
   size: z.number().int().positive(),
 })
 
+// Personal avatar uploads (POST /api/me/avatar/signature). No `target`:
+// this route only ever signs a user avatar.
+export const avatarUploadSignatureSchema = z.object({
+  contentType: z.string().min(1),
+  size: z.number().int().positive(),
+})
+
 export type UploadSignatureInput = z.infer<typeof uploadSignatureSchema>
 export type ResumeUploadSignatureInput = z.infer<
   typeof resumeUploadSignatureSchema
