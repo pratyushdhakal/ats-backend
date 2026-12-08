@@ -138,7 +138,7 @@ export const applicationRoute = new Hono<OrgEnv>()
         )
       }
 
-      return c.json(deleted, 200)
+      return c.json(deleted.application, 200)
     }
   )
   .get(

@@ -66,6 +66,12 @@ export async function streamAsset(
       a.deliveryType as DeliveryType
     )
   )
+  // The row points at a public_id Cloudinary no longer has (file deleted from
+  // the Media Library, or a legacy reference that never existed). That is a
+  // missing file, not a gateway failure.
+  if (upstream.status === 404) {
+    throw new HTTPException(404, { message: "Asset file not found" })
+  }
   if (!upstream.ok) {
     throw new HTTPException(502, { message: "Asset could not be loaded" })
   }

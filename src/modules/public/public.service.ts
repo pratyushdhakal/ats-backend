@@ -497,10 +497,6 @@ export async function applyToPublicJob(
           applicantEmail: input.email,
           applicantPhone: input.phone,
           notes: input.notes ?? null,
-          resumeKey: input.resumeKey ?? null,
-          resumeFileName: input.resumeKey
-            ? (input.resumeFileName ?? null)
-            : null,
           assetId: newAssetId,
           status: "applied",
           source: "application",
@@ -588,8 +584,6 @@ export async function applyToPublicJob(
         applicantName: applicationTable.applicantName,
         applicantPhone: applicationTable.applicantPhone,
         notes: applicationTable.notes,
-        resumeKey: applicationTable.resumeKey,
-        resumeFileName: applicationTable.resumeFileName,
         assetId: applicationTable.assetId,
         status: applicationTable.status,
         confirmationStatus: applicationTable.confirmationStatus,
@@ -641,13 +635,9 @@ export async function applyToPublicJob(
               applicantName: input.name,
               applicantPhone: input.phone,
               notes: input.notes ?? null,
-              // A resubmit that brings no file keeps the resume already on
-              // the row — the form is blank on a repeat apply, and losing
+              // A resubmit that brings no file keeps the asset already linked
+              // to the row — the form is blank on a repeat apply, and losing
               // the file to an omission would be silent data loss.
-              resumeKey: input.resumeKey ?? pair.resumeKey,
-              resumeFileName: input.resumeKey
-                ? (input.resumeFileName ?? null)
-                : pair.resumeFileName,
               assetId: input.resumeKey
                 ? (await tx
                     .insert(assetTable)
@@ -684,10 +674,6 @@ export async function applyToPublicJob(
             applicantName: input.name,
             applicantPhone: input.phone,
             notes: input.notes ?? null,
-            resumeKey: input.resumeKey ?? pair.resumeKey,
-            resumeFileName: input.resumeKey
-              ? (input.resumeFileName ?? null)
-              : pair.resumeFileName,
             assetId: input.resumeKey
               ? (await tx
                   .insert(assetTable)
@@ -760,13 +746,9 @@ export async function applyToPublicJob(
               applicantName: input.name,
               applicantPhone: input.phone,
               notes: input.notes ?? null,
-              // A resubmit that brings no file keeps the resume already on
-              // the row — the form is blank on a repeat apply, and losing
+              // A resubmit that brings no file keeps the asset already linked
+              // to the row — the form is blank on a repeat apply, and losing
               // the file to an omission would be silent data loss.
-              resumeKey: input.resumeKey ?? pair.resumeKey,
-              resumeFileName: input.resumeKey
-                ? (input.resumeFileName ?? null)
-                : pair.resumeFileName,
               assetId: input.resumeKey
                 ? (await tx
                     .insert(assetTable)
@@ -803,10 +785,6 @@ export async function applyToPublicJob(
             applicantName: input.name,
             applicantPhone: input.phone,
             notes: input.notes ?? null,
-            resumeKey: input.resumeKey ?? pair.resumeKey,
-            resumeFileName: input.resumeKey
-              ? (input.resumeFileName ?? null)
-              : pair.resumeFileName,
             assetId: input.resumeKey
               ? (await tx
                   .insert(assetTable)
@@ -853,13 +831,9 @@ export async function applyToPublicJob(
               applicantName: input.name,
               applicantPhone: input.phone,
               notes: input.notes ?? null,
-              // A resubmit that brings no file keeps the resume already on
-              // the row — the form is blank on a repeat apply, and losing
+              // A resubmit that brings no file keeps the asset already linked
+              // to the row — the form is blank on a repeat apply, and losing
               // the file to an omission would be silent data loss.
-              resumeKey: input.resumeKey ?? pair.resumeKey,
-              resumeFileName: input.resumeKey
-                ? (input.resumeFileName ?? null)
-                : pair.resumeFileName,
               assetId: input.resumeKey
                 ? (await tx
                     .insert(assetTable)
@@ -889,8 +863,9 @@ export async function applyToPublicJob(
           }
         }
 
-        const resumeChanged =
-          input.resumeKey !== null && input.resumeKey !== pair.resumeKey
+        // Every upload gets a fresh Cloudinary public_id, so a submitted key
+        // always means the resume part of the snapshot changed.
+        const resumeChanged = input.resumeKey !== null
         const snapshotChanged =
           input.name !== pair.applicantName ||
           input.phone !== pair.applicantPhone ||
@@ -907,8 +882,6 @@ export async function applyToPublicJob(
               applicantPhone: input.phone,
               notes: input.notes ?? null,
               ...(resumeChanged && {
-                resumeKey: input.resumeKey,
-                resumeFileName: input.resumeFileName ?? null,
                 // Same rule as every other write path: a new upload becomes a
                 // new asset row. Without this, assetId kept pointing at the
                 // previous file, so `resumeVersion` never changed and the
@@ -1506,9 +1479,10 @@ export type ViewedApplication = {
   // Original upload filename (display-only). Null for resumes stored before
   // it was recorded; the edit form falls back to "<name> - Resume.pdf".
   resumeFileName: string | null
-  // Non-sensitive cache-bust token (asset id): changes when a new resume is
-  // attached, so the view page can bust the browser cache after an edit.
-  resumeVersion: string | null
+  // Non-sensitive cache-bust token (the row's updatedAt): changes when a new
+  // resume is attached, so the view page can bust the browser cache after an
+  // edit. It is not an asset reference.
+  resumeVersion: string
   jobTitle: string
   organizationName: string
   // The job's public slug — the `/jobs/:slug` address of the posting.
@@ -1765,9 +1739,9 @@ export async function getOwnApplication(
       applicantName: applicationTable.applicantName,
       applicantPhone: applicationTable.applicantPhone,
       notes: applicationTable.notes,
-      resumeKey: applicationTable.resumeKey,
-      resumeFileName: applicationTable.resumeFileName,
+      resumeFileName: assetTable.assetFilename,
       assetId: applicationTable.assetId,
+      updatedAt: applicationTable.updatedAt,
       jobTitle: jobTable.title,
       organizationName: organizationTable.name,
       jobPublicSlug: jobTable.publicSlug,
@@ -1778,6 +1752,7 @@ export async function getOwnApplication(
       organizationTable,
       eq(jobTable.organizationId, organizationTable.id)
     )
+    .leftJoin(assetTable, eq(applicationTable.assetId, assetTable.id))
     .where(
       and(
         eq(applicationTable.id, applicationId),
@@ -1816,9 +1791,9 @@ export async function getOwnApplication(
       name: application.applicantName,
       phone: application.applicantPhone,
       notes: application.notes,
-      hasResume: Boolean(application.resumeKey),
+      hasResume: application.assetId !== null,
       resumeFileName: application.resumeFileName,
-      resumeVersion: application.assetId,
+      resumeVersion: application.updatedAt,
       jobTitle: application.jobTitle,
       organizationName: application.organizationName,
       jobPublicSlug: application.jobPublicSlug,
@@ -1865,8 +1840,8 @@ export async function getOwnApplicationResumeContext(
   const [application] = await db
     .select({
       applicantName: applicationTable.applicantName,
-      resumeKey: applicationTable.resumeKey,
-      resumeFileName: applicationTable.resumeFileName,
+      resumeKey: assetTable.assetKey,
+      resumeFileName: assetTable.assetFilename,
       confirmationStatus: applicationTable.confirmationStatus,
       organizationId: jobTable.organizationId,
       assetId: applicationTable.assetId,
@@ -2002,7 +1977,20 @@ export async function updateOwnApplication(
       }
     }
 
-    const previousResumeKey = application.resumeKey
+    // The resume key lives on the asset row; resolve it now, before the update
+    // can point the application at a different asset.
+    const previousAsset = application.assetId
+      ? (
+          await tx
+            .select({
+              assetKey: assetTable.assetKey,
+              assetFilename: assetTable.assetFilename,
+            })
+            .from(assetTable)
+            .where(eq(assetTable.id, application.assetId))
+            .limit(1)
+        )[0]
+      : undefined
 
     const [updated] = await tx
       .update(applicationTable)
@@ -2011,10 +1999,8 @@ export async function updateOwnApplication(
         ...(input.phone !== undefined && { applicantPhone: input.phone }),
         ...(input.notes !== undefined && { notes: input.notes }),
         ...(input.resumeKey !== undefined && {
-          resumeKey: input.resumeKey,
-          resumeFileName: input.resumeKey
-            ? (input.resumeFileName ?? null)
-            : null,
+          // null = remove the resume; the previous asset key is purged after
+          // commit via replacedResumeKey.
           assetId: input.resumeKey
             ? (await tx
                 .insert(assetTable)
@@ -2030,6 +2016,20 @@ export async function updateOwnApplication(
       })
       .where(eq(applicationTable.id, applicationId))
       .returning()
+
+    // The row is settled; read the asset it now points at for the response.
+    const currentAsset = updated.assetId
+      ? (
+          await tx
+            .select({
+              assetKey: assetTable.assetKey,
+              assetFilename: assetTable.assetFilename,
+            })
+            .from(assetTable)
+            .where(eq(assetTable.id, updated.assetId))
+            .limit(1)
+        )[0]
+      : undefined
 
     // Identity edits propagate to the base profile (guarded by the row
     // lock so a concurrent admin edit or confirm serializes).
@@ -2060,12 +2060,13 @@ export async function updateOwnApplication(
         name: updated.applicantName,
         phone: updated.applicantPhone,
         notes: updated.notes,
-        hasResume: Boolean(updated.resumeKey),
-        resumeFileName: updated.resumeFileName,
-        resumeVersion: updated.assetId,
+        hasResume: updated.assetId !== null,
+        resumeFileName: currentAsset?.assetFilename ?? null,
+        resumeVersion: updated.updatedAt,
       },
-      ...(previousResumeKey && previousResumeKey !== updated.resumeKey
-        ? { replacedResumeKey: previousResumeKey }
+      ...(previousAsset?.assetKey &&
+      previousAsset.assetKey !== currentAsset?.assetKey
+        ? { replacedResumeKey: previousAsset.assetKey }
         : {}),
     }
   })
@@ -2190,9 +2191,9 @@ export async function confirmOwnApplication(
         applicantName: applicationTable.applicantName,
         applicantPhone: applicationTable.applicantPhone,
         notes: applicationTable.notes,
-        resumeKey: applicationTable.resumeKey,
-        resumeFileName: applicationTable.resumeFileName,
+        resumeFileName: assetTable.assetFilename,
         assetId: applicationTable.assetId,
+        updatedAt: applicationTable.updatedAt,
         jobTitle: jobTable.title,
         organizationName: organizationTable.name,
         jobPublicSlug: jobTable.publicSlug,
@@ -2203,6 +2204,7 @@ export async function confirmOwnApplication(
         organizationTable,
         eq(jobTable.organizationId, organizationTable.id)
       )
+      .leftJoin(assetTable, eq(applicationTable.assetId, assetTable.id))
       .where(eq(applicationTable.id, applicationId))
       .limit(1)
 
@@ -2218,9 +2220,9 @@ export async function confirmOwnApplication(
         name: row.applicantName,
         phone: row.applicantPhone,
         notes: row.notes,
-        hasResume: Boolean(row.resumeKey),
+        hasResume: row.assetId !== null,
         resumeFileName: row.resumeFileName,
-        resumeVersion: row.assetId,
+        resumeVersion: row.updatedAt,
         jobTitle: row.jobTitle,
         organizationName: row.organizationName,
         jobPublicSlug: row.jobPublicSlug,

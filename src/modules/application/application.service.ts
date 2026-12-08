@@ -12,7 +12,8 @@ import type {
 } from "./application.schema.js"
 
 // Minimal DTO: what hireflow uses today plus the two fields the upcoming
-// application details view needs (resumeKey, source). Notes stay server-side.
+// application details view needs (hasResume, source). Notes stay server-side.
+// The Cloudinary key/filename live in the asset row and never leave the server.
 // List table (applications-table.tsx): job.id + candidate.id (row key),
 // candidate.name/email, job.title, status, createdAt.
 // Link dialogs (link-candidate/job-dialog.tsx): data.candidate.name,
@@ -29,10 +30,13 @@ export function toApplicationSummary(
     id: application.id,
     status: application.status,
     source: application.source,
-    resumeKey: application.resumeKey,
-    // Non-sensitive cache-bust token: changes whenever a new resume asset is
-    // attached, so the browser fetches fresh bytes instead of a stale cache.
-    resumeVersion: application.assetId,
+    // Whether a private resume is attached. The key itself never leaves the
+    // server: the UI only needs to know whether to offer preview/download.
+    hasResume: application.assetId !== null,
+    // Non-sensitive cache-bust token: the row's updatedAt changes whenever a
+    // new resume asset is attached (assetId is written), so the browser
+    // fetches fresh bytes instead of a stale cache. No asset reference leaks.
+    resumeVersion: application.updatedAt,
     createdAt: application.createdAt,
     job: { id: job.id, title: job.title },
     candidate: {
@@ -123,10 +127,6 @@ export async function createApplication(
           // public submission already stored (its applicant snapshot).
           status: input.status,
           notes: input.notes ?? existing.notes,
-          resumeKey: input.resumeKey ?? existing.resumeKey,
-          resumeFileName: input.resumeKey
-            ? (input.resumeFileName ?? null)
-            : existing.resumeFileName,
           assetId: newAssetId,
           confirmationStatus: "confirmed",
           confirmedAt: new Date().toISOString(),
@@ -195,8 +195,6 @@ export async function createApplication(
         applicantPhone: candidate.phone,
         status: input.status,
         notes: input.notes ?? null,
-        resumeKey: input.resumeKey ?? null,
-        resumeFileName: input.resumeKey ? (input.resumeFileName ?? null) : null,
         assetId: newAssetId,
         source: "admin",
         confirmationStatus: "confirmed",
@@ -284,8 +282,8 @@ export async function getApplicationResume(
   const [row] = await db
     .select({
       applicantName: applicationTable.applicantName,
-      resumeKey: applicationTable.resumeKey,
-      resumeFileName: applicationTable.resumeFileName,
+      resumeKey: assetTable.assetKey,
+      resumeFileName: assetTable.assetFilename,
       assetBytes: assetTable.assetBytes,
       resourceType: assetTable.resourceType,
       deliveryType: assetTable.deliveryType,
@@ -389,7 +387,23 @@ export async function deleteApplication(
       .limit(1)
     if (!deletedJob || !deletedCandidate) return null
 
-    return toApplicationSummary(deleted, deletedJob, deletedCandidate)
+    // The resume key lives on the asset row now. Resolve it here (inside the
+    // transaction) so the route can best-effort purge the Cloudinary file —
+    // the key is internal and never part of the serialized response.
+    let resumeKey: string | null = null
+    if (deleted.assetId) {
+      const [asset] = await tx
+        .select({ assetKey: assetTable.assetKey })
+        .from(assetTable)
+        .where(eq(assetTable.id, deleted.assetId))
+        .limit(1)
+      resumeKey = asset?.assetKey ?? null
+    }
+
+    return {
+      application: toApplicationSummary(deleted, deletedJob, deletedCandidate),
+      resumeKey,
+    }
   })
 }
 
