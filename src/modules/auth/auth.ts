@@ -77,6 +77,19 @@ export const auth = betterAuth({
       verification: schema.verification,
     },
   }),
+  user: {
+    additionalFields: {
+      // Exposed on the session so the profile menu can render the avatar URL
+      // and use it as a cache-busting version without another request. It is
+      // a plain column on `user`, so this costs no extra query. Writes go
+      // through PUT /api/me/avatar only — never through updateUser.
+      avatarAssetId: {
+        type: "string",
+        required: false,
+        input: false,
+      },
+    },
+  },
   databaseHooks: {
     user: {
       create: {

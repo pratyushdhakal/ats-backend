@@ -29,7 +29,7 @@ export async function getBootstrap(userId: string) {
 
 // Avatar reads always go through the asset row: the user table holds only the
 // FK, and the URL is built here so no delivery detail is stored in the DB.
-export async function getUserAvatarUrl(userId: string) {
+export async function getUserAvatarUrl(userId: string, size = 256) {
   const [row] = await db
     .select({ assetKey: assetTable.assetKey })
     .from(userTable)
@@ -37,7 +37,7 @@ export async function getUserAvatarUrl(userId: string) {
     .where(eq(userTable.id, userId))
     .limit(1)
 
-  return row?.assetKey ? publicAvatarUrl(row.assetKey) : null
+  return row?.assetKey ? publicAvatarUrl(row.assetKey, size) : null
 }
 
 export type SetAvatarInput = {
@@ -70,7 +70,7 @@ export async function setUserAvatar(userId: string, input: SetAvatarInput) {
 
       // A retry of the same upload must not create a second asset row.
       if (current?.assetKey === input.publicId) {
-        return { avatarUrl: publicAvatarUrl(current.assetKey), previous: null }
+        return { avatarAssetId: current.id, previous: null }
       }
       previous = current ?? null
     }
@@ -96,7 +96,7 @@ export async function setUserAvatar(userId: string, input: SetAvatarInput) {
       })
       .where(eq(userTable.id, userId))
 
-    return { avatarUrl: publicAvatarUrl(input.publicId), previous }
+    return { avatarAssetId: asset.id, previous }
   })
 }
 

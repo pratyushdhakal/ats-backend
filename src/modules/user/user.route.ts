@@ -27,7 +27,8 @@ import { assetTable } from "../../db/schema.js"
 
 // Mounted at /api/me in app.ts.
 //   bootstrap        (optional auth) -> GET    /bootstrap
-//   get avatar       (requireAuth)   -> GET    /avatar
+//   get avatar       (requireAuth)   -> GET    /avatar?size=64|128|256|512
+//                                       302 to Cloudinary (404 when unset)
 //   set avatar       (requireAuth)   -> PUT    /avatar          { publicId, ... }
 //   remove avatar    (requireAuth)   -> DELETE /avatar
 //   avatar signature (requireAuth)   -> POST   /avatar/signature -> 201
@@ -37,6 +38,23 @@ import { assetTable } from "../../db/schema.js"
 // under hireflow/users/<userId>/avatars/. The asset row is the source of
 // truth; `user.avatar_asset_id` is the only reference, and the delivery URL
 // is built on read by `publicAvatarUrl`.
+//
+// GET redirects instead of returning JSON so the browser can put the URL
+// straight into <img src>/srcSet — no fetch, no blob. The redirect is
+// user-specific, so it is `private` and versioned by the caller's `v` query
+// (the asset id); a new upload changes the URL and busts the cache.
+const AVATAR_SIZES = [64, 128, 256, 512] as const
+type AvatarSize = (typeof AVATAR_SIZES)[number]
+
+function parseAvatarSize(raw: string | undefined): AvatarSize {
+  if (!raw) return 256
+  const size = Number(raw)
+  if (!AVATAR_SIZES.includes(size as AvatarSize)) {
+    throw new HTTPException(400, { message: "Invalid avatar size" })
+  }
+  return size as AvatarSize
+}
+
 export const userRoute = new Hono<AuthEnv>()
   .get("/bootstrap", async (c) => {
     const session = await auth.api.getSession({
@@ -50,11 +68,9 @@ export const userRoute = new Hono<AuthEnv>()
       )
     }
 
-    const [{ defaultOrganizationId, organizationCount }, avatarUrl] =
-      await Promise.all([
-        getBootstrap(session.user.id),
-        getUserAvatarUrl(session.user.id),
-      ])
+    const { defaultOrganizationId, organizationCount } = await getBootstrap(
+      session.user.id
+    )
 
     return c.json(
       {
@@ -63,7 +79,9 @@ export const userRoute = new Hono<AuthEnv>()
           name: session.user.name,
           email: session.user.email,
           image: session.user.image ?? null,
-          avatarUrl,
+          // Only the id: the browser uses it as the image version and the
+          // "has an avatar" flag. The URL is served by GET /avatar.
+          avatarAssetId: session.user.avatarAssetId ?? null,
         },
         defaultOrganizationId,
         organizationCount,
@@ -73,7 +91,15 @@ export const userRoute = new Hono<AuthEnv>()
   })
   .get("/avatar", requireAuth, async (c) => {
     const user = c.get("user")!
-    return c.json({ avatarUrl: await getUserAvatarUrl(user.id) }, 200)
+    const size = parseAvatarSize(c.req.query("size"))
+    const avatarUrl = await getUserAvatarUrl(user.id, size)
+
+    if (!avatarUrl) {
+      throw new HTTPException(404, { message: "No avatar" })
+    }
+
+    c.header("Cache-Control", "private, max-age=3600")
+    return c.redirect(avatarUrl, 302)
   })
   .put(
     "/avatar",
@@ -87,7 +113,7 @@ export const userRoute = new Hono<AuthEnv>()
         throw new HTTPException(400, { message: "Invalid avatar key" })
       }
 
-      const { avatarUrl, previous } = await setUserAvatar(user.id, input)
+      const { avatarAssetId, previous } = await setUserAvatar(user.id, input)
 
       if (previous) {
         // Cloudinary first (external), then drop the orphaned row. A failed
@@ -98,7 +124,7 @@ export const userRoute = new Hono<AuthEnv>()
         await db.delete(assetTable).where(eq(assetTable.id, previous.id))
       }
 
-      return c.json({ avatarUrl }, 200)
+      return c.json({ avatarAssetId }, 200)
     }
   )
   .delete("/avatar", requireAuth, async (c) => {
@@ -110,7 +136,7 @@ export const userRoute = new Hono<AuthEnv>()
       await db.delete(assetTable).where(eq(assetTable.id, asset.id))
     }
 
-    return c.json({ avatarUrl: null }, 200)
+    return c.json({ avatarAssetId: null }, 200)
   })
   .post(
     "/avatar/signature",
