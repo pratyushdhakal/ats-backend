@@ -1,6 +1,11 @@
-import { and, desc, eq } from "drizzle-orm"
+import { and, asc, desc, eq, ilike, or, sql } from "drizzle-orm"
 import { db } from "../../db/index.js"
-import { organizationTable, organizationUserTable } from "../../db/schema.js"
+import { escapeLike } from "../../lib/like.js"
+import {
+  organizationTable,
+  organizationUserTable,
+  userTable,
+} from "../../db/schema.js"
 
 export async function createOrganization(userId: string, name: string) {
   const createdOrg = await db.transaction(async (tx) => {
@@ -107,15 +112,453 @@ export function getOrgPermissions(membership: {
   }
 }
 
-export async function deleteOrganization(organizationId: string) {
-  const [deletedOrganization] = await db
-    .delete(organizationTable)
-    .where(eq(organizationTable.id, organizationId))
-    .returning({
-      id: organizationTable.id,
-      name: organizationTable.name,
+// Mirrors hireflow's searchOrganizationMembers: members of the org whose
+// name or email contains `query` (empty query matches everyone), sorted by
+// name A-Z (case-insensitive, email as tie-breaker). The nested user
+// projection matches what the member list + transfer combobox render.
+export async function searchOrganizationMembers(
+  organizationId: string,
+  query: string
+) {
+  // Wildcard-escaped so %, _ and \ in the query match literally,
+  // same as the jobs/candidates searches.
+  const qPattern = `%${escapeLike(query)}%`
+  return db
+    .select({
+      role: organizationUserTable.role,
+      createdAt: organizationUserTable.createdAt,
+      updatedAt: organizationUserTable.updatedAt,
+      organizationId: organizationUserTable.organizationId,
+      user: {
+        id: userTable.id,
+        name: userTable.name,
+        email: userTable.email,
+        emailVerified: userTable.emailVerified,
+        image: userTable.image,
+        createdAt: userTable.createdAt,
+        updatedAt: userTable.updatedAt,
+      },
     })
-  return deletedOrganization
+    .from(organizationUserTable)
+    .innerJoin(userTable, eq(userTable.id, organizationUserTable.userId))
+    .where(
+      and(
+        eq(organizationUserTable.organizationId, organizationId),
+        or(
+          ilike(userTable.name, qPattern),
+          ilike(userTable.email, qPattern)
+        )
+      )
+    )
+    .orderBy(
+      asc(sql`lower(${userTable.name})`),
+      asc(sql`lower(${userTable.email})`)
+    )
+}
+
+export type RemoveOrganizationMemberResult =
+  | { state: "ok"; organizationId: string; organizationName: string }
+  | { state: "not_found" }
+  | {
+      state: "forbidden"
+      reason: "target_is_owner" | "target_is_admin" | "caller_not_admin"
+    }
+
+// Every guarded membership mutation below locks rows in the same order —
+// the organization row first, then the membership row — and re-reads
+// ownerId/role inside the transaction. That serializes ownership decisions:
+// a request that snapshotted membership in middleware cannot act on stale
+// owner/role state, because a concurrent transfer/demote/remove/leave
+// either commits first (and is seen by the re-read) or waits on the lock.
+export async function removeOrganizationMemberTx(
+  organizationId: string,
+  memberId: string,
+  callerId: string
+): Promise<RemoveOrganizationMemberResult> {
+  return db.transaction(async (tx) => {
+    const [org] = await tx
+      .select({
+        ownerId: organizationTable.ownerId,
+        name: organizationTable.name,
+      })
+      .from(organizationTable)
+      .where(eq(organizationTable.id, organizationId))
+      .for("update")
+      .limit(1)
+
+    if (!org) return { state: "not_found" }
+
+    // Re-read the caller under the org lock: a non-owner admin whose
+    // membership was demoted or removed after the middleware snapshot
+    // must not be able to delete regular members on stale authorization.
+    // (Admin targets still additionally require current ownership below.)
+    const [caller] = await tx
+      .select({ role: organizationUserTable.role })
+      .from(organizationUserTable)
+      .where(
+        and(
+          eq(organizationUserTable.organizationId, organizationId),
+          eq(organizationUserTable.userId, callerId)
+        )
+      )
+      .for("update")
+      .limit(1)
+
+    if (!caller || caller.role !== "admin")
+      return { state: "forbidden", reason: "caller_not_admin" }
+
+    const [target] = await tx
+      .select({ role: organizationUserTable.role })
+      .from(organizationUserTable)
+      .where(
+        and(
+          eq(organizationUserTable.organizationId, organizationId),
+          eq(organizationUserTable.userId, memberId)
+        )
+      )
+      .for("update")
+      .limit(1)
+
+    if (!target) return { state: "not_found" }
+    if (memberId === org.ownerId)
+      return { state: "forbidden", reason: "target_is_owner" }
+    if (target.role === "admin" && org.ownerId !== callerId)
+      return { state: "forbidden", reason: "target_is_admin" }
+
+    const [removed] = await tx
+      .delete(organizationUserTable)
+      .where(
+        and(
+          eq(organizationUserTable.organizationId, organizationId),
+          eq(organizationUserTable.userId, memberId)
+        )
+      )
+      .returning({ organizationId: organizationUserTable.organizationId })
+
+    return removed
+      ? {
+          state: "ok",
+          organizationId: removed.organizationId,
+          organizationName: org.name,
+        }
+      : { state: "not_found" }
+  })
+}
+
+export type LeaveOrganizationMemberResult =
+  | { state: "ok"; organizationId: string; organizationName: string }
+  | { state: "not_found" }
+  | { state: "forbidden"; reason: "caller_is_owner" }
+
+// Leave with the same lock discipline as remove: the org row is locked
+// first and ownership re-checked inside the transaction, so a leave that
+// started before a transfer cannot delete the new owner's membership.
+export async function leaveOrganizationMemberTx(
+  organizationId: string,
+  userId: string
+): Promise<LeaveOrganizationMemberResult> {
+  return db.transaction(async (tx) => {
+    const [org] = await tx
+      .select({
+        ownerId: organizationTable.ownerId,
+        name: organizationTable.name,
+      })
+      .from(organizationTable)
+      .where(eq(organizationTable.id, organizationId))
+      .for("update")
+      .limit(1)
+
+    if (!org) return { state: "not_found" }
+    if (org.ownerId === userId)
+      return { state: "forbidden", reason: "caller_is_owner" }
+
+    const [removed] = await tx
+      .delete(organizationUserTable)
+      .where(
+        and(
+          eq(organizationUserTable.organizationId, organizationId),
+          eq(organizationUserTable.userId, userId)
+        )
+      )
+      .returning({ organizationId: organizationUserTable.organizationId })
+
+    return removed
+      ? {
+          state: "ok",
+          organizationId: removed.organizationId,
+          organizationName: org.name,
+        }
+      : { state: "not_found" }
+  })
+}
+
+export type PromoteOrganizationMemberResult =
+  | { state: "ok"; member: typeof organizationUserTable.$inferSelect }
+  | { state: "not_found" }
+  | { state: "forbidden"; reason: "caller_not_admin" }
+
+// Promote under the org lock: the caller's admin status is re-read inside
+// the transaction, so a promote authorized from a middleware snapshot
+// cannot land after the caller was demoted or removed. Lock order matches
+// the other guarded mutations (org row, then membership rows). An
+// already-admin target is an idempotent no-op rather than a re-write.
+export async function promoteOrganizationMemberTx(
+  organizationId: string,
+  callerId: string,
+  memberId: string
+): Promise<PromoteOrganizationMemberResult> {
+  return db.transaction(async (tx) => {
+    const [org] = await tx
+      .select({ id: organizationTable.id })
+      .from(organizationTable)
+      .where(eq(organizationTable.id, organizationId))
+      .for("update")
+      .limit(1)
+
+    if (!org) return { state: "not_found" }
+
+    const [caller] = await tx
+      .select({ role: organizationUserTable.role })
+      .from(organizationUserTable)
+      .where(
+        and(
+          eq(organizationUserTable.organizationId, organizationId),
+          eq(organizationUserTable.userId, callerId)
+        )
+      )
+      .for("update")
+      .limit(1)
+
+    if (!caller || caller.role !== "admin")
+      return { state: "forbidden", reason: "caller_not_admin" }
+
+    const [target] = await tx
+      .select()
+      .from(organizationUserTable)
+      .where(
+        and(
+          eq(organizationUserTable.organizationId, organizationId),
+          eq(organizationUserTable.userId, memberId)
+        )
+      )
+      .for("update")
+      .limit(1)
+
+    if (!target) return { state: "not_found" }
+    if (target.role === "admin") return { state: "ok", member: target }
+
+    const [promotedUser] = await tx
+      .update(organizationUserTable)
+      .set({ role: "admin" })
+      .where(
+        and(
+          eq(organizationUserTable.organizationId, organizationId),
+          eq(organizationUserTable.userId, memberId)
+        )
+      )
+      .returning()
+
+    return promotedUser
+      ? { state: "ok", member: promotedUser }
+      : { state: "not_found" }
+  })
+}
+
+export type DemoteOrganizationMemberResult =
+  | { state: "ok"; member: typeof organizationUserTable.$inferSelect }
+  | { state: "not_found" }
+  | { state: "forbidden"; reason: "caller_not_owner" | "target_is_owner" }
+
+// Demote under the org lock: ownership is re-checked inside the transaction,
+// so a demote racing a transfer can never set the new owner's role to "user".
+export async function demoteOrganizationMemberTx(
+  organizationId: string,
+  callerId: string,
+  memberId: string
+): Promise<DemoteOrganizationMemberResult> {
+  return db.transaction(async (tx) => {
+    const [org] = await tx
+      .select({ ownerId: organizationTable.ownerId })
+      .from(organizationTable)
+      .where(eq(organizationTable.id, organizationId))
+      .for("update")
+      .limit(1)
+
+    if (!org) return { state: "not_found" }
+    if (org.ownerId !== callerId)
+      return { state: "forbidden", reason: "caller_not_owner" }
+    if (memberId === org.ownerId)
+      return { state: "forbidden", reason: "target_is_owner" }
+
+    const [target] = await tx
+      .select({ userId: organizationUserTable.userId })
+      .from(organizationUserTable)
+      .where(
+        and(
+          eq(organizationUserTable.organizationId, organizationId),
+          eq(organizationUserTable.userId, memberId)
+        )
+      )
+      .for("update")
+      .limit(1)
+
+    if (!target) return { state: "not_found" }
+
+    const [demotedUser] = await tx
+      .update(organizationUserTable)
+      .set({ role: "user" })
+      .where(
+        and(
+          eq(organizationUserTable.organizationId, organizationId),
+          eq(organizationUserTable.userId, memberId)
+        )
+      )
+      .returning()
+
+    return demotedUser
+      ? { state: "ok", member: demotedUser }
+      : { state: "not_found" }
+  })
+}
+
+export type TransferOrganizationOwnershipResult =
+  | {
+      state: "ok"
+      organizationId: string
+      organizationName: string
+      newOwnerName: string
+      newOwnerId: string
+    }
+  | {
+      state: "not_found"
+      reason: "organization_not_found" | "member_not_found"
+    }
+  | { state: "forbidden"; reason: "caller_not_owner" }
+
+// Mirrors hireflow's transferOwnership: hands ownership to the new owner
+// (promoting their membership to admin in the same transaction) and
+// returns the names the client toasts with. The org row is locked first
+// and both caller ownership and target membership are re-verified under
+// lock before anything is written, so ownership can never land on a user
+// who left (or was removed) after the route's check.
+export async function transferOrganizationOwnership(
+  organizationId: string,
+  callerId: string,
+  newOwnerId: string
+): Promise<TransferOrganizationOwnershipResult> {
+  return db.transaction(async (tx) => {
+    const [org] = await tx
+      .select({ id: organizationTable.id, ownerId: organizationTable.ownerId })
+      .from(organizationTable)
+      .where(eq(organizationTable.id, organizationId))
+      .for("update")
+      .limit(1)
+
+    if (!org)
+      return { state: "not_found", reason: "organization_not_found" }
+    if (org.ownerId !== callerId)
+      return { state: "forbidden", reason: "caller_not_owner" }
+
+    const [target] = await tx
+      .select({ userId: organizationUserTable.userId })
+      .from(organizationUserTable)
+      .where(
+        and(
+          eq(organizationUserTable.organizationId, organizationId),
+          eq(organizationUserTable.userId, newOwnerId)
+        )
+      )
+      .for("update")
+      .limit(1)
+
+    if (!target)
+      return { state: "not_found", reason: "member_not_found" }
+
+    const [updatedOrg] = await tx
+      .update(organizationTable)
+      .set({ ownerId: newOwnerId })
+      .where(
+        and(
+          eq(organizationTable.id, organizationId),
+          eq(organizationTable.ownerId, callerId)
+        )
+      )
+      .returning({
+        id: organizationTable.id,
+        name: organizationTable.name,
+      })
+
+    // Unreachable while the locks above are held (both rows verified under
+    // lock, nothing writes between check and update); throwing rolls back
+    // rather than committing a half-applied transfer.
+    if (!updatedOrg) throw new Error("Organization vanished during transfer")
+
+    const [promoted] = await tx
+      .update(organizationUserTable)
+      .set({ role: "admin" })
+      .where(
+        and(
+          eq(organizationUserTable.organizationId, organizationId),
+          eq(organizationUserTable.userId, newOwnerId)
+        )
+      )
+      .returning({ userId: organizationUserTable.userId })
+
+    if (!promoted) throw new Error("Target membership vanished during transfer")
+
+    const user = await tx.query.userTable.findFirst({
+      where: eq(userTable.id, newOwnerId),
+      columns: { name: true, id: true },
+    })
+
+    return {
+      state: "ok",
+      organizationId: updatedOrg.id,
+      organizationName: updatedOrg.name,
+      newOwnerName: user!.name,
+      newOwnerId: user!.id,
+    }
+  })
+}
+
+export type DeleteOrganizationResult =
+  | { state: "ok"; id: string; name: string }
+  | { state: "not_found" }
+  | { state: "forbidden"; reason: "caller_not_owner" }
+
+// Delete under the org lock: the org row is locked and ownership re-checked
+// inside the transaction, so a delete authorized from a middleware snapshot
+// cannot land after ownership has been transferred to someone else. This
+// also gives already-deleted orgs an exact not_found instead of an empty
+// success. Child rows (jobs, candidates, memberships, invites) cascade.
+export async function deleteOrganization(
+  organizationId: string,
+  callerId: string
+): Promise<DeleteOrganizationResult> {
+  return db.transaction(async (tx) => {
+    const [org] = await tx
+      .select({ ownerId: organizationTable.ownerId })
+      .from(organizationTable)
+      .where(eq(organizationTable.id, organizationId))
+      .for("update")
+      .limit(1)
+
+    if (!org) return { state: "not_found" }
+    if (org.ownerId !== callerId)
+      return { state: "forbidden", reason: "caller_not_owner" }
+
+    const [deletedOrganization] = await tx
+      .delete(organizationTable)
+      .where(eq(organizationTable.id, organizationId))
+      .returning({
+        id: organizationTable.id,
+        name: organizationTable.name,
+      })
+
+    return deletedOrganization
+      ? { state: "ok", id: deletedOrganization.id, name: deletedOrganization.name }
+      : { state: "not_found" }
+  })
 }
 
 export type OrgPermissions = ReturnType<typeof getOrgPermissions>

@@ -1,0 +1,5 @@
+npm run drizzle:generate                  # schema change
+npm run drizzle:migrate                   # staging
+npm run deploy:live                       # live migrate -> tsc -> deploy -> /health
+# or, no schema change:
+npm run deploy                            # typechecks first

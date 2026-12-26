@@ -1,0 +1,5 @@
+## Entry files — logic is correct, but these are the constraints
+- **`src/index.ts`** (Node only): `dotenv/config` must stay first; migrates before serving; exits on failure. Running `npm run dev` with `.env` pointed at live would migrate live.
+- **`src/worker.ts`**: must stay `export default app` — no server, no migrations.
+- **`src/app.ts`**: the per-request DB middleware **must stay first**. Any query outside it (cron, queue, top-level, future route mounted above) uses the shared pool → intermittent `Cannot perform I/O on behalf of a different request`. It closes the pool when the handler resolves, so no streaming that queries afterwards.
+- **`src/db/index.ts`**: `AsyncLocalStorage` selects the per-request pool; the module-scope pool is an init fallback only. Workers detection is `navigator.userAgent === "Cloudflare-Workers"`.

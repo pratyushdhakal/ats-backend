@@ -31,3 +31,25 @@ export const deleteOrganizationSchema = z.object({
 })
 
 export type DeleteOrganizationInput = z.infer<typeof deleteOrganizationSchema>
+
+// Members list search. `q` arrives via ?q=; empty/missing matches every
+// member. Trimmed here so the service never sees surrounding whitespace.
+export const getOrganizationMembersQuerySchema = z.object({
+  q: z
+    .string()
+    .trim()
+    .max(255, "Search query should be at most 255 characters long")
+    .optional()
+    .transform((v) => v ?? ""),
+})
+
+export type GetOrganizationMembersQuery = z.infer<
+  typeof getOrganizationMembersQuerySchema
+>
+
+// Body for transferring ownership: the member (user id) who takes over.
+export const transferOwnershipSchema = z.object({
+  newOwnerId: z.string("New owner is required").trim().min(1, "New owner is required"),
+})
+
+export type TransferOwnershipInput = z.infer<typeof transferOwnershipSchema>

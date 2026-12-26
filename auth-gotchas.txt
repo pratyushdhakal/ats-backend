@@ -1,0 +1,3 @@
+## Auth specifics
+
+-Better Auth rate limiting behind the proxy buckets by `cf-connecting-ip` = proxy IP, i.e. all users share one bucket. Prefer `x-forwarded-for` before real traffic.`
