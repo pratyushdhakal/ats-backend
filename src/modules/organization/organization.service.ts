@@ -2,10 +2,12 @@ import { and, asc, desc, eq, ilike, or, sql } from "drizzle-orm"
 import { db } from "../../db/index.js"
 import { escapeLike } from "../../lib/like.js"
 import {
+  assetTable,
   organizationTable,
   organizationUserTable,
   userTable,
 } from "../../db/schema.js"
+import { publicAvatarUrl } from "../upload/cloudinary.js"
 
 export async function createOrganization(userId: string, name: string) {
   const createdOrg = await db.transaction(async (tx) => {
@@ -135,6 +137,10 @@ export async function searchOrganizationMembers(
         email: userTable.email,
         emailVerified: userTable.emailVerified,
         image: userTable.image,
+        // Only the id: the browser uses it as the "has an avatar" flag and
+        // the image version, same as the session user. The picture itself
+        // is served by GET /:organizationId/members/:memberId/avatar.
+        avatarAssetId: userTable.avatarAssetId,
         createdAt: userTable.createdAt,
         updatedAt: userTable.updatedAt,
       },
@@ -154,6 +160,31 @@ export async function searchOrganizationMembers(
       asc(sql`lower(${userTable.name})`),
       asc(sql`lower(${userTable.email})`)
     )
+}
+
+// Avatar URL for one member, or null when the target is not a member of
+// this organization or has no avatar. Joining through the membership row
+// keeps an org member from pulling any arbitrary user's picture by id.
+// The URL is built on read from the asset row, like getUserAvatarUrl.
+export async function getOrganizationMemberAvatarUrl(
+  organizationId: string,
+  memberUserId: string,
+  size = 256
+) {
+  const [row] = await db
+    .select({ assetKey: assetTable.assetKey })
+    .from(organizationUserTable)
+    .innerJoin(userTable, eq(userTable.id, organizationUserTable.userId))
+    .leftJoin(assetTable, eq(userTable.avatarAssetId, assetTable.id))
+    .where(
+      and(
+        eq(organizationUserTable.organizationId, organizationId),
+        eq(organizationUserTable.userId, memberUserId)
+      )
+    )
+    .limit(1)
+
+  return row?.assetKey ? publicAvatarUrl(row.assetKey, size) : null
 }
 
 export type RemoveOrganizationMemberResult =

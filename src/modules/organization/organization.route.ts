@@ -17,6 +17,7 @@ import {
   updateOrganization,
   deleteOrganization,
   searchOrganizationMembers,
+  getOrganizationMemberAvatarUrl,
   removeOrganizationMemberTx,
   leaveOrganizationMemberTx,
   promoteOrganizationMemberTx,
@@ -54,6 +55,12 @@ import {
 // searchOrganizationMembers (member-only). Powers the members sheet
 // (debounced search) and the transfer-ownership picker (empty q = everyone).
 //
+// GET /api/organizations/:organizationId/members/:memberId/avatar?size=
+// 64|128|256|512 (member-only) -> 302 to Cloudinary (404 when the target
+// is not a member or has no avatar). Mirrors GET /api/me/avatar so the
+// members list can put the URL straight into <img src>/srcSet; versioned
+// by the caller's `v` query (the member's avatarAssetId).
+//
 // DELETE /api/organizations/:organizationId/members/:memberId (admin only)
 // -> 200 { organizationId, organizationName }
 // Mirrors removeOrgUser: removing yourself or the owner -> 403, unknown
@@ -72,6 +79,19 @@ import {
 // Body: { newOwnerId } -> 200 { organizationId, organizationName,
 // newOwnerName, newOwnerId }. Transferring to yourself -> 400, target not
 // a member -> 400.
+// Same size set as GET /api/me/avatar (user.route.ts).
+const AVATAR_SIZES = [64, 128, 256, 512] as const
+type AvatarSize = (typeof AVATAR_SIZES)[number]
+
+function parseAvatarSize(raw: string | undefined): AvatarSize {
+  if (!raw) return 256
+  const size = Number(raw)
+  if (!AVATAR_SIZES.includes(size as AvatarSize)) {
+    throw new HTTPException(400, { message: "Invalid avatar size" })
+  }
+  return size as AvatarSize
+}
+
 export const organizationRoute = new Hono<OrgEnv>()
   .get("/", requireAuth, async (c) => {
     const user = c.get("user")!
@@ -169,6 +189,28 @@ export const organizationRoute = new Hono<OrgEnv>()
         q
       )
       return c.json(members, 200)
+    }
+  )
+
+  // Member-only, like the list: the service joins through the membership
+  // row, so a non-member target 404s exactly like a member with no avatar.
+  .get(
+    "/:organizationId/members/:memberId/avatar",
+    ...orgUser,
+    async (c) => {
+      const membership = c.get("membership")!
+      const memberId = c.req.param("memberId")!
+      const size = parseAvatarSize(c.req.query("size"))
+      const avatarUrl = await getOrganizationMemberAvatarUrl(
+        membership.organization.id,
+        memberId,
+        size
+      )
+      if (!avatarUrl) {
+        throw new HTTPException(404, { message: "No avatar" })
+      }
+      c.header("Cache-Control", "private, max-age=3600")
+      return c.redirect(avatarUrl, 302)
     }
   )
 
