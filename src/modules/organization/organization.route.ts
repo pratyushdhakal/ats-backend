@@ -7,6 +7,7 @@ import {
   createOrganizationSchema,
   updateOrganizationSchema,
   deleteOrganizationSchema,
+  leaveOrganizationSchema,
   getOrganizationMembersQuerySchema,
   transferOwnershipSchema,
 } from "./organization.schema.js"
@@ -73,12 +74,13 @@ import {
 // owner -> 403, unknown member -> 404.
 //
 // POST /api/organizations/:organizationId/leave (member)
+// Body: { confirm: "LEAVE" } — missing/wrong confirm -> 400
 // -> 200 { organizationId, organizationName }; owner leaving -> 403.
 //
 // POST /api/organizations/:organizationId/transfer-ownership (owner)
-// Body: { newOwnerId } -> 200 { organizationId, organizationName,
-// newOwnerName, newOwnerId }. Transferring to yourself -> 400, target not
-// a member -> 400.
+// Body: { newOwnerId, confirm: "TRANSFER" } — missing/wrong confirm -> 400
+// -> 200 { organizationId, organizationName, newOwnerName, newOwnerId }.
+// Transferring to yourself -> 400, target not a member -> 400.
 // Same size set as GET /api/me/avatar (user.route.ts).
 const AVATAR_SIZES = [64, 128, 256, 512] as const
 type AvatarSize = (typeof AVATAR_SIZES)[number]
@@ -315,35 +317,46 @@ export const organizationRoute = new Hono<OrgEnv>()
     }
   )
 
-  .post("/:organizationId/leave", ...orgUser, async (c) => {
-    const membership = c.get("membership")!
-    if (membership.userId === membership.organization.ownerId) {
-      throw new HTTPException(403, {
-        message: "You cannot leave the organization as the owner",
-      })
+  .post(
+    "/:organizationId/leave",
+    ...orgUser,
+    sValidator("json", leaveOrganizationSchema, validationHook),
+    async (c) => {
+      const membership = c.get("membership")!
+      const { confirm } = c.req.valid("json")
+      if (confirm !== "LEAVE") {
+        throw new HTTPException(400, {
+          message: 'Type "LEAVE" to confirm leaving the organization.',
+        })
+      }
+      if (membership.userId === membership.organization.ownerId) {
+        throw new HTTPException(403, {
+          message: "You cannot leave the organization as the owner",
+        })
+      }
+      // Locked re-check inside the service: a leave that started before a
+      // transfer to this user must not delete the new owner's membership.
+      const result = await leaveOrganizationMemberTx(
+        membership.organization.id,
+        membership.userId
+      )
+      if (result.state === "not_found") {
+        throw new HTTPException(404, { message: "Member not found" })
+      }
+      if (result.state === "forbidden") {
+        throw new HTTPException(403, {
+          message: "You cannot leave the organization as the owner",
+        })
+      }
+      return c.json(
+        {
+          organizationId: result.organizationId,
+          organizationName: result.organizationName,
+        },
+        200
+      )
     }
-    // Locked re-check inside the service: a leave that started before a
-    // transfer to this user must not delete the new owner's membership.
-    const result = await leaveOrganizationMemberTx(
-      membership.organization.id,
-      membership.userId
-    )
-    if (result.state === "not_found") {
-      throw new HTTPException(404, { message: "Member not found" })
-    }
-    if (result.state === "forbidden") {
-      throw new HTTPException(403, {
-        message: "You cannot leave the organization as the owner",
-      })
-    }
-    return c.json(
-      {
-        organizationId: result.organizationId,
-        organizationName: result.organizationName,
-      },
-      200
-    )
-  })
+  )
 
   .post(
     "/:organizationId/transfer-ownership",
@@ -351,7 +364,12 @@ export const organizationRoute = new Hono<OrgEnv>()
     sValidator("json", transferOwnershipSchema, validationHook),
     async (c) => {
       const membership = c.get("membership")!
-      const { newOwnerId } = c.req.valid("json")
+      const { newOwnerId, confirm } = c.req.valid("json")
+      if (confirm !== "TRANSFER") {
+        throw new HTTPException(400, {
+          message: 'Type "TRANSFER" to confirm ownership transfer.',
+        })
+      }
       if (newOwnerId === membership.userId) {
         throw new HTTPException(400, {
           message: "You are already the owner",

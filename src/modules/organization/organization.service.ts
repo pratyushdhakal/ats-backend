@@ -466,7 +466,7 @@ export type TransferOrganizationOwnershipResult =
     }
   | { state: "forbidden"; reason: "caller_not_owner" }
 
-// Mirrors hireflow's transferOwnership: hands ownership to the new owner
+// Hands ownership to the new owner
 // (promoting their membership to admin in the same transaction) and
 // returns the names the client toasts with. The org row is locked first
 // and both caller ownership and target membership are re-verified under
