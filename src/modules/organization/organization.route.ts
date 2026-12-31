@@ -38,13 +38,17 @@ import {
 // Validation failures -> 400 { message, errors: { organizationName: { message, type } } }
 // Unauthenticated -> 401 { message: "Unauthorized" }
 //
-// GET /api/organizations -> 200 [{ role, userId, createdAt, updatedAt, organization }]
+// GET /api/organizations -> 200 [{ role, isOwner, organization: { id, name } }]
 // Mirrors hireflow's organization.getOrganizations (most-recent-first).
 // Powers the org switcher + leave/delete flows that pick the next org.
 // Unauthenticated -> 401.
 //
 // GET /api/organizations/:organizationId
-// -> 200 { id, name, ownerId, role, permissions, createdAt, updatedAt }
+// -> 200 { id, name, role, permissions }
+// `ownerId`/`createdAt`/`updatedAt` are deliberately not sent: the
+// frontend derives "is the caller the owner" from the owner-only
+// permissions (canDeleteOrganization et al.), so exposing the raw
+// owner id and org timestamps would be dead weight.
 // `permissions` mirrors hireflow's organization.getPermissions (derived from
 // membership per request), embedded here so the frontend needs one round trip
 // instead of separate getOrganization + getPermissions queries.
@@ -119,11 +123,8 @@ export const organizationRoute = new Hono<OrgEnv>()
       {
         id: org.id,
         name: org.name,
-        ownerId: org.ownerId,
         role: membership.role,
         permissions: getOrgPermissions(membership),
-        createdAt: org.createdAt,
-        updatedAt: org.updatedAt,
       },
       200
     )

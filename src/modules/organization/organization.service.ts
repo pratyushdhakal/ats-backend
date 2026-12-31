@@ -50,21 +50,39 @@ export async function getMembership(userId: string, organizationId: string) {
 }
 
 // Mirrors hireflow's getOrganizations: every org the user belongs to,
-// most-recent-first, as memberships with the nested organization.
-// Powers the org switcher (OrganizationsPopover) and leave/delete flows
-// that pick the next org from this list.
+// most-recent-first. Only what the org switcher reads is sent — the
+// caller's role, whether they own the org, and the org's id + name;
+// membership/org timestamps and the raw ownerId never leave the
+// server. Powers the org switcher (OrganizationsPopover) and
+// leave/delete flows that pick the next org from this list.
 export async function getOrganizations(userId: string) {
-  return db.query.organizationUserTable.findMany({
+  const rows = await db.query.organizationUserTable.findMany({
     where: eq(organizationUserTable.userId, userId),
     orderBy: desc(organizationUserTable.createdAt),
-    with: {
-      organization: true,
-    },
     columns: {
       organizationId: false,
       userId: false,
+      createdAt: false,
+      updatedAt: false,
+    },
+    with: {
+      organization: {
+        columns: {
+          id: true,
+          name: true,
+          ownerId: true,
+        },
+      },
     },
   })
+  return rows.map((row) => ({
+    role: row.role,
+    isOwner: row.organization.ownerId === userId,
+    organization: {
+      id: row.organization.id,
+      name: row.organization.name,
+    },
+  }))
 }
 
 export async function updateOrganization(
@@ -125,7 +143,7 @@ export async function searchOrganizationMembers(
   // Wildcard-escaped so %, _ and \ in the query match literally,
   // same as the jobs/candidates searches.
   const qPattern = `%${escapeLike(query)}%`
-  return db
+  const rows = await db
     .select({
       role: organizationUserTable.role,
       createdAt: organizationUserTable.createdAt,
@@ -160,6 +178,19 @@ export async function searchOrganizationMembers(
       asc(sql`lower(${userTable.name})`),
       asc(sql`lower(${userTable.email})`)
     )
+
+  // Flag the owner's row instead of sending the org's ownerId: the
+  // member list only needs "is this row the owner" for its badge.
+  const [org] = await db
+    .select({ ownerId: organizationTable.ownerId })
+    .from(organizationTable)
+    .where(eq(organizationTable.id, organizationId))
+    .limit(1)
+
+  return rows.map((row) => ({
+    ...row,
+    isOwner: row.user.id === org?.ownerId,
+  }))
 }
 
 // Avatar URL for one member, or null when the target is not a member of
