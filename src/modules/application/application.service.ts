@@ -30,6 +30,10 @@ export function toApplicationSummary(
     id: application.id,
     status: application.status,
     source: application.source,
+    // Per-row bucket so a mixed-status response (?confirmation=all)
+    // can badge each row without the caller tracking which bucket it
+    // fetched. Non-sensitive enum, like status/source.
+    confirmationStatus: application.confirmationStatus,
     // Whether a private resume is attached. The key itself never leaves the
     // server: the UI only needs to know whether to offer preview/download.
     hasResume: application.assetId !== null,
@@ -233,7 +237,9 @@ export type CreatedApplication = ReturnType<typeof toApplicationSummary> & {
 // shows pending public applies whose confirm link died (flipped by the
 // sweeper). Pending rows are opt-in only — they never appear in the default
 // Active view, since they're not part of the pipeline until confirmed.
-// Same minimal summary shape as createApplication.
+// "all" returns every bucket mixed (rows carry confirmationStatus);
+// only the candidate detail page uses it. Same minimal summary shape
+// as createApplication.
 export async function getApplications(
   organizationId: string,
   filter: GetApplicationsQuery
@@ -254,7 +260,11 @@ export async function getApplications(
       and(
         eq(jobTable.organizationId, organizationId),
         eq(candidateTable.organizationId, organizationId),
-        eq(applicationTable.confirmationStatus, filter.confirmation),
+        // "all" = no bucket filter (candidate detail page); every
+        // other value keeps the exact-bucket behavior.
+        filter.confirmation === "all"
+          ? undefined
+          : eq(applicationTable.confirmationStatus, filter.confirmation),
         filter.status ? eq(applicationTable.status, filter.status) : undefined,
         filter.jobId ? eq(applicationTable.jobId, filter.jobId) : undefined,
         filter.candidateId

@@ -61,8 +61,12 @@ export const getApplicationsQuerySchema = z.object({
   status: z.enum(APPLICATION_STATUSES).optional(),
   jobId: z.uuid().optional(),
   candidateId: z.uuid().optional(),
+  // "all" opts out of the bucket filter entirely (every confirmation
+  // status in one response, rows carrying their own
+  // confirmationStatus). Only the candidate detail page asks for it;
+  // the default stays "confirmed" so pipeline callers are unchanged.
   confirmation: z
-    .enum(["pending", "confirmed", "declined", "expired"])
+    .enum(["pending", "confirmed", "declined", "expired", "all"])
     .default("confirmed"),
 })
 
