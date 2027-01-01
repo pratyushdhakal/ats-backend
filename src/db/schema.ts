@@ -295,6 +295,37 @@ export const applicationTokenTable = pgTable(
   ]
 )
 
+// Per-org candidate email overrides for stage moves. Sparse: a row
+// exists only where an org customized the message or toggled it off;
+// a missing row means "system default for this stage" (code-level
+// templates, enabled). subject/body null = default for that field.
+export const organizationStageEmailTable = pgTable(
+  "organization_stage_email",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizationTable.id, { onDelete: "cascade" }),
+    stage: stageEnum("stage").notNull(),
+    enabled: boolean("enabled").notNull().default(true),
+    subject: text("subject"),
+    body: text("body"),
+    createdAt: timestamp("created_at", { mode: "string", withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { mode: "string", withTimezone: true })
+      .notNull()
+      .$onUpdate(() => new Date().toISOString())
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("organization_stage_email_org_stage_uq").on(
+      table.organizationId,
+      table.stage
+    ),
+  ]
+)
+
 export const organizationUserTable = pgTable(
   "organization_user",
   {
